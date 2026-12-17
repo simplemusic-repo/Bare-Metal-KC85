@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define BEEPER_FIXEDPOINT_SCALE (16)
+#define BEEPER_FIXEDPOINT_SCALE (256)	// fine steps: the rate follows the monitor
 
 typedef struct {
     int tick_hz;

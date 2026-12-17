@@ -3,6 +3,7 @@
 //
 #include "menu.h"
 #include "kccore.h"
+#include "hdmimode.h"
 #include <string.h>
 
 // palette of the KC85/4: 0..15 foreground, 16..23 background
@@ -30,6 +31,7 @@ static unsigned s_nArea, s_nRow;
 static bool s_bRight;			// the options have the cursor
 static unsigned s_nStartModule[2];	// what the running KC has
 static unsigned s_nStartSound;
+static unsigned s_nStartResolution, s_nStart60Hz;
 
 static uint8_t *s_pBuf;
 
@@ -236,7 +238,7 @@ static unsigned Rows (void)
 	{
 	case AreaSystem:  return 1;
 	case AreaModules: return 2;
-	case AreaPicture: return 1;
+	case AreaPicture: return 3;
 	case AreaSound:	  return 2;
 	default:	  return 0;
 	}
@@ -264,7 +266,10 @@ static void ChangeValue (int nStep)
 	}
 	else if (s_nArea == AreaPicture)
 	{
-		s_pSet->nScanlines = (s_pSet->nScanlines + MenuScanCount + nStep) % MenuScanCount;
+		if (s_nRow == 0) s_pSet->nResolution = (s_pSet->nResolution + HdmiCount () + nStep) % HdmiCount ();
+		else if (s_nRow == 1) { if (s_pSet->nResolution != HDMI_AUTO) s_pSet->n60Hz ^= 1; }
+		else s_pSet->nScanlines = (s_pSet->nScanlines + MenuScanCount + nStep) % MenuScanCount;
+		if (s_pSet->nResolution == HDMI_AUTO) s_pSet->n60Hz = 0;
 	}
 	else if (s_nArea == AreaSound && s_nRow == 0)
 	{
@@ -440,8 +445,18 @@ static void DrawSettings (void)
 			Note (11, "Gilt nach RESET (System oder F12).", ACCENT);
 		break;
 	case AreaPicture:
-		Option (0, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
-		Info (2, "Monitor", MenuInfoMonitor);
+		Option (0, "Aufl|sung", HdmiName (s_pSet->nResolution));
+		Option (1, "Bildrate", s_pSet->nResolution == HDMI_AUTO ? "wie Monitor" : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
+		Option (2, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
+		Info (4, "L{uft gerade", MenuInfoMonitor);
+		Note (6, "Der KC85/4 macht 50 Bilder pro Sekunde.", SOFT);
+		Note (7, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
+		if (s_pSet->nResolution != s_nStartResolution || s_pSet->n60Hz != s_nStart60Hz)
+		{
+			Note (9, "Speichern, dann Neustart. Danach das", ACCENT);
+			Note (10, "neue Bild mit Enter best{tigen, sonst", ACCENT);
+			Note (11, "kommt das alte von selbst zur}ck.", ACCENT);
+		}
 		break;
 	case AreaSound:
 		{
@@ -463,7 +478,10 @@ static void DrawSettings (void)
 	case ActDefaults: Note (0, "Auslieferungszustand laden", SOFT); break;
 	case ActRestart:  Note (0, "Raspberry Pi neu starten", SOFT);
 			  Note (1, "Nicht Gespeichertes geht verloren.", SOFT); break;
-	case ActPowerOff: Note (0, "Anhalten, danach Strom aus", SOFT); break;
+	case ActPowerOff: Note (0, "Raspberry Pi ausschalten", SOFT);
+			  Note (1, "Nicht Gespeichertes geht verloren.", SOFT);
+			  Note (3, "Wieder einschalten: Strom kurz trennen,", SOFT);
+			  Note (4, "am Pi 400 mit Fn+F10.", SOFT); break;
 	case ActClose:	  Note (0, "Zur}ck zum KC", SOFT); break;
 	case ActHelp:	  DrawHelp (); break;
 	}
@@ -501,6 +519,8 @@ void MenuInit (const TMenuHost *pHost, TSettings *pSettings, const char *pVersio
 	s_nStartModule[0] = pSettings->nModule[0];
 	s_nStartModule[1] = pSettings->nModule[1];
 	s_nStartSound = pSettings->nSound;
+	s_nStartResolution = pSettings->nResolution;
+	s_nStart60Hz = pSettings->n60Hz;
 }
 
 bool MenuIsOpen (void)

@@ -180,6 +180,17 @@ bool StorageInit (CDevice *pCard, u64 ullCardSize, TStorageProgress *pProgress)
 	return true;
 }
 
+bool StorageMountBoot (void)
+{
+	return f_mount (&s_Boot, "SD2:", 1) == FR_OK;
+}
+
+void StorageClose (void)
+{
+	f_mount (0, "SD2:", 0);
+	f_mount (0, "SD:", 0);
+}
+
 int StorageLoad (const char *pPath, void *pBuffer, unsigned nMax)
 {
 	static FIL File;

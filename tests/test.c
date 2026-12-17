@@ -7,13 +7,14 @@
 #include "kccore.h"
 #include "menu.h"
 #include "keymap.h"
+#include "hdmimode.h"
 
 static uint8_t s_Buf[MENU_WIDTH * MENU_HEIGHT];
 static int s_nBad;
 static long s_nSamples, s_nCross;
 static float s_fMax;
 static const char *s_pOut = ".";
-static TSettings s_Set = { { 0, 0 }, 0, 7, 0 };
+static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0 };
 
 static void Check (const char *pWhat, int bOK)
 {
@@ -96,7 +97,7 @@ static bool s_bUSB;
 static bool HasUSB (void) { return s_bUSB; }
 static void Info (unsigned i, char *t, unsigned n)
 {
-	static const char *const T[] = { "Pi 3 Model B", "1200 MHz", "48 Grad", "41%", "1920x1080", "gefunden" };
+	static const char *const T[] = { "Pi 3 Model B", "1200 MHz", "48 Grad", "41%", "1920x1080, 50,0 Hz", "gefunden" };
 	snprintf (t, n, "%s", T[i]);
 }
 
@@ -177,7 +178,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.04"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.05"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
@@ -201,6 +202,31 @@ int main (int argc, char **argv)
 	MenuKey (MenuKeyEnter); Check ("Speichern", s_nSaved == 1);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m5_speichern");
 	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); Check ("Standard", s_Set.nModule[1] == 0 && s_Set.nVolume == 7);
+	// picture: every mode survives writing and reading
+	{
+		int bOK = 1;
+		char Text[512];
+		for (unsigned r = 0; r < HdmiCount (); r++) for (unsigned h = 0; h < 2; h++) for (unsigned st = 0; st < 3; st++)
+		{
+			THdmiMode M = { r, h, HdmiCount () - 1 - r, 1 - h, st }, N;
+			unsigned n = HdmiBuild (&M, Text);
+			HdmiParse (Text, &N);
+			if (n > 400 || memcmp (&M, &N, sizeof M)) bOK = 0;
+			if (st == 0 && (r == 3 || r == 5)) printf ("--- %s %s\n%s", HdmiName (r), h ? "60" : "50", Text);
+		}
+		THdmiMode N;
+		static const char *const Bad[] = { "", "#KC85", "hdmi_group=1", "#KC85 z z z z z\r\n", "#KC85 a b" };
+		for (int i = 0; i < 5; i++) { HdmiParse (Bad[i], &N); if (N.nResolution || N.nStatus) bOK = 0; }
+		Check ("HDMI-Modi schreiben und lesen", bOK);
+		MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter);
+		MenuKey (MenuKeyDown); MenuKey (MenuKeyRight); Check ("Bildrate fest bei automatisch", s_Set.n60Hz == 0);
+		MenuKey (MenuKeyUp); for (int i = 0; i < 3; i++) MenuKey (MenuKeyRight);
+		MenuKey (MenuKeyDown); MenuKey (MenuKeyRight);
+		Check ("1080p 60 Hz gewaehlt", s_Set.nResolution == 3 && s_Set.n60Hz == 1);
+		MenuDraw (s_Buf, KcPicture ()); MenuShot ("m8_bild");
+		MenuKey (MenuKeyEsc);
+	}
+
 	// sound: USB only with a card, all others reachable
 	for (int u = 0; u < 2; u++)
 	{

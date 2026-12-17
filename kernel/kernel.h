@@ -21,6 +21,7 @@
 #include <SDCard/emmc.h>
 #include "logbuffer.h"
 #include "menu.h"
+#include "hdmimode.h"
 
 class CKernel
 {
@@ -37,6 +38,10 @@ private:
 	void ShowKC (void);
 	void ShowMenuPicture (void);
 	void Message (const char *pTitle, const char *pText);
+
+	void MeasureRefresh (void);
+	bool SaveHdmi (void);
+	void CheckHdmi (void);			// try a new mode, go back without Enter
 
 	bool LoadRoms (void);
 	void LoadSettings (void);
@@ -81,6 +86,9 @@ private:
 	unsigned		m_nPage;
 	unsigned		m_nOffsetX, m_nOffsetY;
 	unsigned		m_nMonitorWidth, m_nMonitorHeight;
+	unsigned		m_nRefreshUs;		// 0: not known
+	bool			m_bVSync;		// 50 Hz monitor: it sets the pace
+	THdmiMode		m_Hdmi;			// as started
 
 	CSoundBaseDevice	*m_pSound;
 	unsigned		m_nSampleRate;

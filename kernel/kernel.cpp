@@ -6,7 +6,9 @@
 #include "keymap.h"
 #include "storage.h"
 #include <circle/font.h>
+#include <circle/bcm2835.h>
 #include <circle/machineinfo.h>
+#include <circle/memio.h>
 #include <circle/startup.h>
 #include <circle/string.h>
 #include <circle/synchronize.h>
@@ -29,6 +31,7 @@ static const char From[] = "kernel";
 #define PAGES		3
 
 #define SETTINGS_FILE	"SD:/sys/kc85.ini"
+#define HDMI_FILE	"SD2:/hdmi.txt"
 #define BOOT_FRAMES	140		// CAOS takes keys after about 2.2 s
 
 CKernel *CKernel::s_pThis = nullptr;
@@ -45,6 +48,8 @@ CKernel::CKernel (void)
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_pFrameBuffer (nullptr),
 	m_nPage (0),
+	m_nRefreshUs (0),
+	m_bVSync (false),
 	m_pSound (nullptr),
 	m_nSampleRate (48000),
 	m_bMute (false),
@@ -138,6 +143,18 @@ void CKernel::ShowMenuPicture (void)
 		for (unsigned x = 0; x < MENU_WIDTH; x++) d[x] = s_Palette[0][s[x] & 127];
 	}
 	FlipPage ();
+}
+
+void CKernel::MeasureRefresh (void)
+{
+	if (!m_pFrameBuffer->WaitForVerticalSync ()) return;
+	u64 nStart = CTimer::GetClockTicks64 ();
+	for (unsigned i = 0; i < 12; i++) if (!m_pFrameBuffer->WaitForVerticalSync ()) return;
+	unsigned nUs = (unsigned) ((CTimer::GetClockTicks64 () - nStart) / 12);
+	if (nUs < 8000 || nUs > 50000) return;		// no real answer (QEMU)
+	m_nRefreshUs = nUs;
+	m_bVSync = nUs > 19800 && nUs < 20200;
+	m_Logger.Write (From, LogNotice, "monitor refresh %u us%s", nUs, m_bVSync ? ", vsync" : "");
 }
 
 void CKernel::Message (const char *pTitle, const char *pText)
@@ -246,6 +263,73 @@ bool CKernel::LoadRoms (void)
 	return false;
 }
 
+// keyboard events, from the USB interrupt to the main loop
+struct TKeyEvent { bool bDown; u8 ucUsage, ucModifiers; };
+static TKeyEvent s_Keys[64];
+static volatile unsigned s_nKeyIn, s_nKeyOut;
+
+// ---------------- HDMI mode: hdmi.txt ----------------
+
+bool CKernel::SaveHdmi (void)
+{
+	char Text[512];
+	unsigned n = HdmiBuild (&m_Hdmi, Text);
+	bool bOK = StorageSave (HDMI_FILE, Text, n);
+	m_Logger.Write (From, bOK ? LogNotice : LogError, "hdmi: %s, %s, status %u%s", HdmiName (m_Hdmi.nResolution),
+			m_Hdmi.n60Hz ? "60 Hz" : "50 Hz", m_Hdmi.nStatus, bOK ? "" : " NOT saved");
+	return bOK;
+}
+
+void CKernel::CheckHdmi (void)
+{
+	if (m_Hdmi.nStatus == HdmiOK) return;
+	bool bKeep = false;
+	if (m_Hdmi.nStatus == HdmiNew)
+	{
+		// if the power is cut now because the screen stays dark, the next start goes back
+		m_Hdmi.nStatus = HdmiTrying;
+		if (!SaveHdmi ()) return;
+		unsigned nStart = CTimer::GetClockTicks (), nShown = 0;
+		for (;;)
+		{
+			UpdateKeyboard ();
+			unsigned nSeconds = (CTimer::GetClockTicks () - nStart) / 1000000;
+			if (nSeconds >= 25) break;
+			if (25 - nSeconds != nShown)
+			{
+				nShown = 25 - nSeconds;
+				char Now[48];
+				Info (MenuInfoMonitor, Now, sizeof Now);
+				CString Text;
+				Text.Format ("Gew{hlt:  %s, %s\nL{uft:    %s\n\nIst das Bild in Ordnung?\n\n"
+					     "Enter    behalten\nEsc      altes Bild zur}ck\n\nOhne Taste zur}ck in %u Sekunden",
+					     HdmiName (m_Hdmi.nResolution),
+					     m_Hdmi.nResolution == HDMI_AUTO ? "wie Monitor" : m_Hdmi.n60Hz ? "60 Hz" : "50 Hz",
+					     Now, nShown);
+				Message ("Neues Bild", Text);
+			}
+			bool bBack = false;
+			while (s_nKeyOut != s_nKeyIn)
+			{
+				TKeyEvent E = s_Keys[s_nKeyOut];
+				s_nKeyOut = (s_nKeyOut + 1) % 64;
+				if (!E.bDown) continue;
+				if (E.ucUsage == 0x28 || E.ucUsage == 0x58) bKeep = true;
+				if (E.ucUsage == 0x29) bBack = true;
+			}
+			if (bKeep || bBack) break;
+			m_Timer.MsDelay (10);
+		}
+	}
+	m_Hdmi.nStatus = HdmiOK;
+	if (!bKeep)
+	{
+		m_Hdmi.nResolution = m_Hdmi.nOldResolution;
+		m_Hdmi.n60Hz = m_Hdmi.nOld60Hz;
+	}
+	if (SaveHdmi () && !bKeep) RestartPi ();
+}
+
 // ---------------- settings: sys/kc85.ini ----------------
 
 static const char *const s_SoundNames[MenuSoundCount] = { "auto", "klinke", "hdmi", "usb", "aus" };
@@ -301,6 +385,18 @@ bool CKernel::SaveSettings (void)
 		     s_ModuleNames[S.nModule[0]], s_ModuleNames[S.nModule[1]], s_SoundNames[S.nSound],
 		     S.nVolume, s_ScanNames[S.nScanlines]);
 	bool bOK = StorageSave (SETTINGS_FILE, (const char *) Text, Text.GetLength ());
+	// a new HDMI mode is written as "to be tried"; the running one stays in m_Hdmi
+	static bool s_bPending = false;
+	THdmiMode Running = s_pThis->m_Hdmi;
+	bool bNew = S.nResolution != Running.nResolution || S.n60Hz != Running.n60Hz;
+	if (bNew || s_bPending)
+	{
+		s_pThis->m_Hdmi = { S.nResolution, S.n60Hz, Running.nResolution, Running.n60Hz,
+				    (unsigned) (bNew ? HdmiNew : HdmiOK) };
+		if (s_pThis->SaveHdmi ()) s_bPending = bNew;
+		else bOK = false;
+		s_pThis->m_Hdmi = Running;
+	}
 	s_pThis->m_Logger.Write (From, bOK ? LogNotice : LogError, "settings %s", bOK ? "saved" : "NOT saved");
 	return bOK;
 }
@@ -454,9 +550,6 @@ void CKernel::Audio (const float *pSamples, int nSamples)
 
 // ---------------- keyboard ----------------
 
-struct TKeyEvent { bool bDown; u8 ucUsage, ucModifiers; };
-static TKeyEvent s_Keys[64];
-static volatile unsigned s_nKeyIn, s_nKeyOut;
 static u8 s_LastKeys[6];
 
 static void PushKey (bool bDown, u8 ucUsage, u8 ucModifiers)
@@ -685,9 +778,17 @@ void CKernel::RestartPi (void)
 
 void CKernel::PowerOff (void)
 {
+	// Like Linux: a watchdog reset into the firmware's halt partition (63).
+	// HDMI, USB and the processor are off then, only the power LED may stay on.
+	s_pThis->m_Logger.Write (From, LogNotice, "power off");
 	s_pThis->m_LogBuffer.Flush ();
-	s_pThis->Message ("Ausgeschaltet", "Der Strom darf jetzt weg.");
-	halt ();
+	StorageClose ();
+	s_pThis->m_ActLED.Off ();
+	PeripheralEntry ();
+	write32 (ARM_PM_RSTS, (read32 (ARM_PM_RSTS) & ARM_PM_RSTS_PART_CLEAR) | ARM_PM_PASSWD | 0x555);
+	write32 (ARM_PM_WDOG, ARM_PM_PASSWD | 10);
+	write32 (ARM_PM_RSTC, (read32 (ARM_PM_RSTC) & ARM_PM_RSTC_CLEAR) | ARM_PM_PASSWD | ARM_PM_RSTC_REBOOT);
+	for (;;) asm volatile ("wfi");
 }
 
 void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
@@ -709,7 +810,14 @@ void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
 		else Text = "nur am Pi 4/400";
 #endif
 		break;
-	case MenuInfoMonitor:	  Text.Format ("%ux%u", t->m_nMonitorWidth, t->m_nMonitorHeight); break;
+	case MenuInfoMonitor:	  
+		if (t->m_nRefreshUs)
+		{
+			unsigned n = (10000000 + t->m_nRefreshUs / 2) / t->m_nRefreshUs;
+			Text.Format ("%ux%u, %u,%u Hz", t->m_nMonitorWidth, t->m_nMonitorHeight, n / 10, n % 10);
+		}
+		else Text.Format ("%ux%u", t->m_nMonitorWidth, t->m_nMonitorHeight);
+		break;
 	}
 	strncpy (pText, Text, nTextSize - 1);
 	pText[nTextSize - 1] = 0;
@@ -730,6 +838,19 @@ void CKernel::Run (void)
 		return;
 	}
 	m_LogBuffer.EnableFile ();
+	MeasureRefresh ();
+	{
+		static char Text[2048];
+		int nSize = StorageMountBoot () ? StorageLoad (HDMI_FILE, Text, sizeof Text - 1) : -1;
+		Text[nSize > 0 ? nSize : 0] = 0;
+		HdmiParse (Text, &m_Hdmi);
+		m_Settings.nResolution = m_Hdmi.nResolution;
+		m_Settings.n60Hz = m_Hdmi.n60Hz;
+	}
+	if (!m_USBHCI.Initialize ()) m_Logger.Write (From, LogError, "USB does not start");
+	CheckHdmi ();
+	m_Settings.nResolution = m_Hdmi.nResolution;
+	m_Settings.n60Hz = m_Hdmi.n60Hz;
 	if (!LoadRoms ())
 	{
 		m_LogBuffer.Flush ();
@@ -740,9 +861,8 @@ void CKernel::Run (void)
 	KcInit (m_nSampleRate, Audio);
 
 	StartSound ();
-	if (!m_USBHCI.Initialize ()) m_Logger.Write (From, LogError, "USB does not start");
 
-	u64 nNext = CTimer::GetClockTicks64 ();
+	u64 nNext = CTimer::GetClockTicks64 (), nLast = nNext;
 	unsigned nFrames = 0, nSum = 0, nMax = 0, nLate = 0;
 	for (;;)
 	{
@@ -776,19 +896,45 @@ void CKernel::Run (void)
 		m_CPUThrottle.Update ();
 		m_LogBuffer.Flush ();
 
-		// 50 frames per second by the clock. The sound device has a clock of
-		// its own: at most 1 % faster or slower keeps its queue at 60 ms.
-		int nStep = KC_FRAME_US;
-		if (m_pSound && !MenuIsOpen ())
-		{
-			int nError = (int) m_pSound->GetQueueFramesAvail () - (int) m_nSampleRate * 60 / 1000;
-			int nAdjust = nError / 16;
-			if (nAdjust > 200) nAdjust = 200;
-			if (nAdjust < -200) nAdjust = -200;
-			nStep += nAdjust;
-		}
-		nNext += nStep;
+		// error of the sound queue in frames, 60 ms are wanted
+		int nError = m_pSound && !MenuIsOpen ()
+			   ? (int) m_pSound->GetQueueFramesAvail () - (int) m_nSampleRate * 60 / 1000 : 0;
+
+		// 50 Hz monitor: it sets the pace, every KC picture is shown exactly
+		// once. The KC makes a little more than 50, so the sound rate is
+		// matched to the monitor, corrected by at most 0.5 %.
 		u64 nNow = CTimer::GetClockTicks64 ();
+		if (m_bVSync && nNow - nLast < 19000)
+		{
+			if (m_pFrameBuffer->WaitForVerticalSync ())
+			{
+				int nTrim = nError * 2;		// in 1/1000000
+				if (nTrim > 5000) nTrim = 5000;
+				if (nTrim < -5000) nTrim = -5000;
+				KcSetSampleRate ((unsigned) ((u64) m_nSampleRate * m_nRefreshUs / KC_FRAME_US
+							     * (unsigned) (1000000 - nTrim) / 1000000));
+				nNow = CTimer::GetClockTicks64 ();
+				while (nNow < nLast + 17000) nNow = CTimer::GetClockTicks64 ();	// never too fast
+				nLast = nNext = nNow;
+				continue;
+			}
+			m_Logger.Write (From, LogWarning, "no vsync, pace by the clock");
+			m_bVSync = false;
+			KcSetSampleRate (m_nSampleRate);
+		}
+		if (m_bVSync)				// this picture took too long: go on at once
+		{
+			nLast = nNext = nNow;
+			continue;
+		}
+
+		// other monitors: 50 pictures per second by the clock, at most 1 %
+		// faster or slower to keep the sound queue filled
+		int nAdjust = nError / 16;
+		if (nAdjust > 200) nAdjust = 200;
+		if (nAdjust < -200) nAdjust = -200;
+		nNext += KC_FRAME_US + nAdjust;
+		nNow = CTimer::GetClockTicks64 ();
 		if (nNow > nNext + 100000) { nNext = nNow; nLate++; }	// was busy (loading, menu): no catching up
 		while (CTimer::GetClockTicks64 () < nNext) asm volatile ("yield");
 	}

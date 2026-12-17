@@ -11,7 +11,7 @@ parted -s "$IMG" mklabel msdos mkpart primary fat32 1MiB 100% set 1 boot on
 P="$IMG@@1M"
 mformat -i "$P" -F -v KC85BOOT ::
 mcopy -i "$P" "$FW"/{bootcode.bin,start.elf,fixup.dat,start4.elf,fixup4.dat,LICENCE.broadcom,COPYING.linux} "$FW"/*.dtb ::
-mcopy -i "$P" "$KC_ROOT"/image/{config.txt,cmdline.txt,LIESMICH.txt} ::
+mcopy -i "$P" "$KC_ROOT"/image/{config.txt,hdmi.txt,cmdline.txt,LIESMICH.txt} ::
 mcopy -i "$P" "$WORK/build/rpi3/kernel8.img" "$WORK/build/rpi4/kernel8-rpi4.img" ::
 mmd -i "$P" ::data ::data/rom ::data/programme ::data/sys
 mcopy -i "$P" "$KC_ROOT/image/rom-LIESMICH.txt" ::data/rom/LIESMICH.txt

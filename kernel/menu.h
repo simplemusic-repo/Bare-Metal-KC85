@@ -37,6 +37,7 @@ typedef struct
 	unsigned nSound;		// MenuSound...
 	unsigned nVolume;		// 0..10
 	unsigned nScanlines;		// MenuScan...
+	unsigned nResolution, n60Hz;	// hdmimode.h
 }
 TSettings;
 

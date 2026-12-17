@@ -1,6 +1,6 @@
 # BM-KC85/4 kernel. Called by scripts/build-kernel.sh (CIRCLEHOME, KC_VERSION, SRC).
 VPATH	= $(SRC)
-OBJS	= main.o kernel.o storage.o logbuffer.o kccore.o menu.o keymap.o
+OBJS	= main.o kernel.o storage.o logbuffer.o kccore.o menu.o keymap.o hdmimode.o
 
 LIBS	= $(CIRCLEHOME)/addon/fatfs/libfatfs.a \
 	  $(CIRCLEHOME)/addon/SDCard/libsdcard.a \

@@ -6,11 +6,11 @@ disable_splash=1
 disable_overscan=1
 gpu_mem=64
 
-# Bild: der Monitor bekommt die Aufloesung, die er selbst am liebsten hat.
-# 50 Hz erzwingen (nur fuer Fernseher, 720p): die beiden Zeilen freigeben.
 hdmi_force_hotplug=1
-#hdmi_group=1
-#hdmi_mode=19
+
+# Aufloesung und 50/60 Hz: schreibt das Menue (F11, Bild) in die Datei hdmi.txt.
+# Bleibt der Bildschirm einmal dunkel: hdmi.txt am PC leeren.
+include hdmi.txt
 
 [pi3]
 kernel=kernel8.img

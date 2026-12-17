@@ -1,5 +1,7 @@
 # BM-KC85/4
 
+<p align="center"><a href="https://ko-fi.com/benticker"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="BM-KC85/4 auf Ko-fi unterstützen" height="32"></a></p>
+
 Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten im CAOS.
 
 - **Raspberry Pi 3 (B, B+, A+), Zero 2 W, 4 und 400**, ein Image für alle
@@ -7,6 +9,8 @@ Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten 
   M027 (Entwicklung), M022 (16 KB RAM) und M011 (64 KB RAM)
 - Programme `.KCC` und `.TAP` mit **F12** laden
 - Ton über Klinke, HDMI oder USB-Soundkarte (USB nur am Pi 4/400)
+- Auflösung und 50/60 Hz im Menü wählbar; ein neues Bild muss bestätigt werden, sonst
+  kommt das alte von selbst zurück. Bei 50 Hz laufen Bewegungen glatt
 - Datenpartition `KC85` (exFAT): der Pi legt sie beim ersten Start über die ganze Karte an
 
 ## Bedienung

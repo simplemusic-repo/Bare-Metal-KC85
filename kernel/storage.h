@@ -15,6 +15,10 @@ typedef void TStorageProgress (const char *pText);
 // false: no usable card. pProgress is called at the first start only.
 bool StorageInit (CDevice *pCard, u64 ullCardSize, TStorageProgress *pProgress);
 
+// after StorageInit(): boot partition as "SD2:", for hdmi.txt
+bool StorageMountBoot (void);
+void StorageClose (void);	// before switching off
+
 // whole file into pBuffer; -1 if it is missing or larger than nMax
 int StorageLoad (const char *pPath, void *pBuffer, unsigned nMax);
 bool StorageSave (const char *pPath, const void *pBuffer, unsigned nSize);
