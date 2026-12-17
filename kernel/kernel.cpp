@@ -136,7 +136,7 @@ void CKernel::ShowMenuPicture (void)
 void CKernel::Message (const char *pTitle, const char *pText)
 {
 	MenuDrawMessage (s_MenuPicture, pTitle, pText);
-	ShowMenuPicture ();
+	for (unsigned i = 0; i < PAGES; i++) ShowMenuPicture ();	// stays: on every page
 }
 
 // ---------------- start ----------------
