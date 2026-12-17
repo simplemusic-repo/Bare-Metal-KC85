@@ -42,6 +42,8 @@ private:
 	void LoadSettings (void);
 
 	void StartSound (void);
+	void UpdateUSBSound (void);		// start, unplug, plug in again
+	static bool HasUSBSound (void);
 	static void Audio (const float *pSamples, int nSamples);
 
 	void UpdateKeyboard (void);
@@ -83,6 +85,8 @@ private:
 	CSoundBaseDevice	*m_pSound;
 	unsigned		m_nSampleRate;
 	bool			m_bMute;
+	bool			m_bUSBSound;		// chosen at the start
+	bool			m_bUSBFailed;		// this card does not work
 
 	CUSBKeyboardDevice * volatile m_pKeyboard;
 

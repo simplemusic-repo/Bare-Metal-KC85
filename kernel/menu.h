@@ -28,7 +28,7 @@ typedef struct
 }
 TMenuFile;
 
-enum { MenuSoundAuto, MenuSoundJack, MenuSoundHDMI, MenuSoundOff, MenuSoundCount };
+enum { MenuSoundAuto, MenuSoundJack, MenuSoundHDMI, MenuSoundUSB, MenuSoundOff, MenuSoundCount };
 enum { MenuScanOff, MenuScanLight, MenuScanStrong, MenuScanCount };
 
 typedef struct
@@ -40,7 +40,8 @@ typedef struct
 }
 TSettings;
 
-enum { MenuInfoBoard, MenuInfoClock, MenuInfoTemperature, MenuInfoLoad, MenuInfoMonitor };
+enum { MenuInfoBoard, MenuInfoClock, MenuInfoTemperature, MenuInfoLoad, MenuInfoMonitor,
+       MenuInfoUSBSound };
 
 // provided by the kernel (or the test program)
 typedef struct
@@ -53,6 +54,7 @@ typedef struct
 	void (*pResetKC) (void);
 	void (*pRestartPi) (void);
 	void (*pPowerOff) (void);
+	bool (*pHasUSBSound) (void);		// a USB sound card is there
 	void (*pInfo) (unsigned nInfo, char *pText, unsigned nTextSize);
 }
 TMenuHost;

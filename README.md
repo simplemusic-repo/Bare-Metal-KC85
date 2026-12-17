@@ -6,7 +6,7 @@ Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten 
 - CAOS 4.2 und HC-BASIC, dazu die Module M012 (TEXOR), M026 (FORTH),
   M027 (Entwicklung), M022 (16 KB RAM) und M011 (64 KB RAM)
 - Programme `.KCC` und `.TAP` mit **F12** laden
-- Ton über Klinke oder HDMI
+- Ton über Klinke, HDMI oder USB-Soundkarte (USB nur am Pi 4/400)
 - Datenpartition `KC85` (exFAT): der Pi legt sie beim ersten Start über die ganze Karte an
 
 ## Bedienung

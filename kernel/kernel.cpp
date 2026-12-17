@@ -13,6 +13,11 @@
 #include <circle/util.h>
 #include <circle/sound/pwmsoundbasedevice.h>
 #include <circle/sound/hdmisoundbasedevice.h>
+#if RASPPI >= 4 || defined (TEST_USB_SOUND)	// Circle has USB sound for the Pi 4/400 only
+#define USB_SOUND
+#include <circle/sound/usbsoundbasedevice.h>
+#include <circle/usb/usbaudiostreaming.h>
+#endif
 #include <fatfs/ff.h>
 
 static const char From[] = "kernel";
@@ -43,6 +48,8 @@ CKernel::CKernel (void)
 	m_pSound (nullptr),
 	m_nSampleRate (48000),
 	m_bMute (false),
+	m_bUSBSound (false),
+	m_bUSBFailed (false),
 	m_pKeyboard (nullptr),
 	m_nFrameTicks (0)
 {
@@ -241,7 +248,7 @@ bool CKernel::LoadRoms (void)
 
 // ---------------- settings: sys/kc85.ini ----------------
 
-static const char *const s_SoundNames[MenuSoundCount] = { "auto", "klinke", "hdmi", "aus" };
+static const char *const s_SoundNames[MenuSoundCount] = { "auto", "klinke", "hdmi", "usb", "aus" };
 static const char *const s_ScanNames[MenuScanCount] = { "aus", "leicht", "stark" };
 static const char *const s_ModuleNames[KcModCount] = { "leer", "m022", "m011", "m026", "m027", "m012" };
 
@@ -323,6 +330,15 @@ void CKernel::StartSound (void)
 		m_Logger.Write (From, LogNotice, "sound off");
 		return;
 	}
+#ifndef USB_SOUND
+	if (nMode == MenuSoundUSB) nMode = MenuSoundAuto;	// settings from a card used in a Pi 4
+#endif
+	if (nMode == MenuSoundUSB)
+	{
+		m_bUSBSound = true;		// UpdateUSBSound() starts it when the card is there
+		m_Logger.Write (From, LogNotice, "sound: USB");
+		return;
+	}
 	bool bJack = BoardHasAudioJack () && nMode != MenuSoundHDMI;
 	if (bJack) m_pSound = new CPWMSoundBaseDevice (&m_Interrupt, m_nSampleRate, 1024);
 	else m_pSound = new CHDMISoundBaseDevice (&m_Interrupt, m_nSampleRate, 384 * 4);
@@ -335,6 +351,90 @@ void CKernel::StartSound (void)
 	}
 	m_Logger.Write (From, LogNotice, "sound: %s", bJack ? "jack" : "HDMI");
 }
+
+#ifdef USB_SOUND
+
+// the output interface of the first USB sound card
+static CUSBAudioStreamingDevice *FindUSBSound (void)
+{
+	for (unsigned i = 1; i <= 8; i++)
+	{
+		CString Name;
+		Name.Format ("uaudio1-%u", i);
+		CUSBAudioStreamingDevice *p =
+			(CUSBAudioStreamingDevice *) CDeviceNameService::Get ()->GetDevice (Name, FALSE);
+		if (!p) break;
+		if (p->GetDeviceInfo ().IsOutput) return p;
+	}
+	return nullptr;
+}
+
+bool CKernel::HasUSBSound (void)
+{
+	return FindUSBSound () != nullptr;
+}
+
+void CKernel::UpdateUSBSound (void)
+{
+	if (!m_bUSBSound) return;
+	if (m_pSound)
+	{
+		if (m_pSound->IsActive ()) return;
+		m_Logger.Write (From, LogNotice, "USB sound card gone");	// Circle has stopped it
+		delete m_pSound;
+		m_pSound = nullptr;
+	}
+	CUSBAudioStreamingDevice *pCard = FindUSBSound ();
+	if (!pCard) { m_bUSBFailed = false; return; }
+	if (m_bUSBFailed) return;
+
+	// 48 kHz if the card can do it, else 44.1 kHz
+	CUSBAudioStreamingDevice::TDeviceInfo Info = pCard->GetDeviceInfo ();
+	bool b48 = false, b44 = false;
+	for (unsigned i = 0; i < Info.SampleRateRanges; i++)
+	{
+		unsigned nMin = Info.SampleRateRange[i].Min, nMax = Info.SampleRateRange[i].Max;
+		if (nMin <= 48000 && 48000 <= nMax) b48 = true;
+		if (nMin <= 44100 && 44100 <= nMax) b44 = true;
+	}
+	unsigned nRate = b48 || !b44 ? 48000 : 44100;
+
+	CSoundBaseDevice *pSound = new CUSBSoundBaseDevice (nRate);
+	pSound->SetWriteFormat (SoundFormatSigned16, 2);
+	if (!pSound->AllocateQueueFrames (nRate / 5) || !pSound->Start ())
+	{
+		m_Logger.Write (From, LogWarning, "USB sound card does not start (%u Hz, %u channels)", nRate, Info.NumChannels);
+		delete pSound;
+		m_bUSBFailed = true;
+		return;
+	}
+	// cards often start muted or very quiet; the volume is set in the menu
+	CSoundController *pControl = pSound->GetController ();
+	if (pControl)
+	{
+		const CSoundController::TJack Jack = CSoundController::JackDefaultOut;
+		const CSoundController::TChannel All = CSoundController::ChannelAll;
+		if (pControl->GetControlInfo (CSoundController::ControlMute, Jack, All).Supported)
+			pControl->SetControl (CSoundController::ControlMute, Jack, All, 0);
+		CSoundController::TControlInfo V = pControl->GetControlInfo (CSoundController::ControlVolume, Jack, All);
+		if (V.Supported)
+		{
+			int ndB = V.RangeMax < 0 ? V.RangeMax : V.RangeMin > 0 ? V.RangeMin : 0;
+			pControl->SetControl (CSoundController::ControlVolume, Jack, All, ndB);
+		}
+	}
+	m_nSampleRate = nRate;
+	KcSetSampleRate (nRate);
+	m_pSound = pSound;
+	m_Logger.Write (From, LogNotice, "USB sound card plays, %u Hz, %u channels", nRate, Info.NumChannels);
+}
+
+#else
+
+bool CKernel::HasUSBSound (void)	{ return false; }
+void CKernel::UpdateUSBSound (void)	{}
+
+#endif
 
 void CKernel::Audio (const float *pSamples, int nSamples)
 {
@@ -600,6 +700,15 @@ void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
 	case MenuInfoClock:	  Text.Format ("%u MHz", t->m_CPUThrottle.GetClockRate () / 1000000); break;
 	case MenuInfoTemperature: Text.Format ("%u Grad", t->m_CPUThrottle.GetTemperature ()); break;
 	case MenuInfoLoad:	  Text.Format ("%u%% (ein Kern)", t->m_nFrameTicks * 100 / KC_FRAME_US); break;
+	case MenuInfoUSBSound:
+		if (t->m_bUSBSound && t->m_pSound) Text.Format ("spielt, %u Hz", t->m_nSampleRate);
+		else if (HasUSBSound ()) Text = t->m_bUSBFailed ? "geht leider nicht" : "gefunden";
+#ifdef USB_SOUND
+		else Text = "nicht gefunden";
+#else
+		else Text = "nur am Pi 4/400";
+#endif
+		break;
 	case MenuInfoMonitor:	  Text.Format ("%ux%u", t->m_nMonitorWidth, t->m_nMonitorHeight); break;
 	}
 	strncpy (pText, Text, nTextSize - 1);
@@ -610,7 +719,7 @@ void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
 
 void CKernel::Run (void)
 {
-	static const TMenuHost Host = { ListFiles, LoadProgram, SaveSettings, ResetKC, RestartPi, PowerOff, Info };
+	static const TMenuHost Host = { ListFiles, LoadProgram, SaveSettings, ResetKC, RestartPi, PowerOff, HasUSBSound, Info };
 	SetStartFont ();
 
 	TStorageProgress *pProgress = [] (const char *pText) { s_pThis->Message ("Erster Start", pText); };
@@ -639,6 +748,7 @@ void CKernel::Run (void)
 	{
 		UpdateKeyboard ();
 		HandleKeys ();
+		UpdateUSBSound ();
 
 		if (MenuIsOpen ())
 		{

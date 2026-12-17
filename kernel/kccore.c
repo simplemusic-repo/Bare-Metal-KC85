@@ -117,6 +117,12 @@ bool KcInit (unsigned nSampleRate, TKcAudio *pAudio)
 	return true;
 }
 
+void KcSetSampleRate (unsigned nSampleRate)
+{
+	s_nSampleRate = nSampleRate;
+	s_KC.beeper_1.period = s_KC.beeper_2.period = KC85_FREQUENCY * BEEPER_FIXEDPOINT_SCALE / nSampleRate;
+}
+
 void KcReset (void)		{ PowerOn (); }
 void KcRunFrame (void)		{ kc85_exec (&s_KC, KC_FRAME_US); }
 const uint8_t *KcPicture (void)	{ return s_KC.fb; }

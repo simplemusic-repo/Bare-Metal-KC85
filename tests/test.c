@@ -92,9 +92,11 @@ static int s_nSaved, s_nReset;
 static bool Save (void) { s_nSaved++; return true; }
 static void Reset (void) { s_nReset++; KcReset (); }
 static void Nothing (void) {}
+static bool s_bUSB;
+static bool HasUSB (void) { return s_bUSB; }
 static void Info (unsigned i, char *t, unsigned n)
 {
-	static const char *const T[] = { "Pi 3 Model B", "1200 MHz", "48 Grad", "41%", "1920x1080" };
+	static const char *const T[] = { "Pi 3 Model B", "1200 MHz", "48 Grad", "41%", "1920x1080", "gefunden" };
 	snprintf (t, n, "%s", T[i]);
 }
 
@@ -136,6 +138,10 @@ int main (int argc, char **argv)
 	printf ("Abtastrate %.0f\n", fRate);
 	Check ("Abtastrate stimmt auf 1 %", fabs (fRate - 48000) < 480);
 
+	KcSetSampleRate (44100); s_nSamples = 0; Run (500);
+	fRate = s_nSamples / (500 * KC_FRAME_US / 1e6);
+	Check ("Abtastrate 44100", fabs (fRate - 44100) < 441); KcSetSampleRate (48000);
+
 	// KCC and TAP: LD A,'K' / CALL F003 (24h) ... writes a character and returns
 	uint8_t Kcc[128 + 128 + 4096] = { 0 }, Tap[17 + 128 + 129 + 4096] = { 0 };
 	static const uint8_t Code[] = { 0x3E, 'Q', 0xCD, 0x03, 0xF0, 0x24, 0x18, 0xF9 };
@@ -170,8 +176,8 @@ int main (int argc, char **argv)
 	       && KeymapToKC (0xFF, 0, 0) == 0);
 
 	// menus
-	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, Info };
-	MenuInit (&Host, &s_Set, "v0.02"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
+	MenuInit (&Host, &s_Set, "v0.04"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
@@ -195,6 +201,17 @@ int main (int argc, char **argv)
 	MenuKey (MenuKeyEnter); Check ("Speichern", s_nSaved == 1);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m5_speichern");
 	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); Check ("Standard", s_Set.nModule[1] == 0 && s_Set.nVolume == 7);
+	// sound: USB only with a card, all others reachable
+	for (int u = 0; u < 2; u++)
+	{
+		unsigned nSeen = 0;
+		s_bUSB = u; MenuKey (MenuKeyHome);
+		MenuKey (MenuKeyDown); MenuKey (MenuKeyDown); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter);
+		for (int i = 0; i < 10; i++) { MenuKey (i < 5 ? MenuKeyRight : MenuKeyLeft); nSeen |= 1 << s_Set.nSound; }
+		Check (u ? "Tonausgabe mit USB-Karte" : "Tonausgabe ohne USB-Karte", nSeen == (u ? 31u : 31u & ~(1u << MenuSoundUSB)));
+		if (u) { while (s_Set.nSound != MenuSoundUSB) MenuKey (MenuKeyRight); MenuDraw (s_Buf, KcPicture ()); MenuShot ("m7_usb"); }
+		MenuKey (MenuKeyEsc);
+	}
 	MenuKey (MenuKeyEsc); Check ("Esc schliesst", !MenuIsOpen ());
 	MenuDrawMessage (s_Buf, "Erster Start", "Die SD-Karte wird eingerichtet.\n\nBitte nicht ausschalten!"); MenuShot ("m6_meldung");
 	// every key in every place, 200000 random keys: nothing may crash or hang

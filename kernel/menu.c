@@ -268,7 +268,9 @@ static void ChangeValue (int nStep)
 	}
 	else if (s_nArea == AreaSound && s_nRow == 0)
 	{
-		s_pSet->nSound = (s_pSet->nSound + MenuSoundCount + nStep) % MenuSoundCount;
+		// USB only while a sound card is plugged in
+		do s_pSet->nSound = (s_pSet->nSound + MenuSoundCount + nStep) % MenuSoundCount;
+		while (s_pSet->nSound == MenuSoundUSB && !s_pHost->pHasUSBSound ());
 	}
 	else if (s_nArea == AreaSound)
 	{
@@ -396,7 +398,7 @@ static void DrawHelp (void)
 
 static void DrawSettings (void)
 {
-	static const char *const Sound[MenuSoundCount] = { "automatisch", "Klinke", "HDMI", "aus" };
+	static const char *const Sound[MenuSoundCount] = { "automatisch", "Klinke", "HDMI", "USB", "aus" };
 	static const char *const Scan[MenuScanCount] = { "aus", "leicht", "stark" };
 	Window (WX, WY, WW, WH);
 	Text (WX + 16, WY + 9, "KC85/4 Einstellungen", INK);
@@ -452,6 +454,7 @@ static void DrawSettings (void)
 			}
 			Option (0, "Tonausgabe", Sound[s_pSet->nSound % MenuSoundCount]);
 			Option (1, "Lautst{rke", Volume);
+			Info (3, "USB-Soundkarte", MenuInfoUSBSound);
 			if (s_pSet->nSound != s_nStartSound)
 				Note (11, "Speichern, dann Neustart.", ACCENT);
 		}

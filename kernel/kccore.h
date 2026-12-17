@@ -38,6 +38,7 @@ int KcFindRom (const void *pData, size_t nSize);	// KcRom... by contents, -1 = u
 
 void KcSetRom (unsigned nRom, const void *pData, size_t nSize);
 bool KcInit (unsigned nSampleRate, TKcAudio *pAudio);
+void KcSetSampleRate (unsigned nSampleRate);	// also while it runs
 void KcReset (void);			// power off and on
 void KcRunFrame (void);
 
