@@ -1,0 +1,26 @@
+# BM-KC85/4 - Raspberry Pi 3 / 3+ / 3A+ / Zero 2 W / 4 / 400, 64 Bit
+arm_64bit=1
+kernel_address=0x80000
+initial_turbo=0
+disable_splash=1
+disable_overscan=1
+gpu_mem=64
+
+# Bild: der Monitor bekommt die Aufloesung, die er selbst am liebsten hat.
+# 50 Hz erzwingen (nur fuer Fernseher, 720p): die beiden Zeilen freigeben.
+hdmi_force_hotplug=1
+#hdmi_group=1
+#hdmi_mode=19
+
+[pi3]
+kernel=kernel8.img
+[pi3+]
+kernel=kernel8.img
+[pi02]
+kernel=kernel8.img
+
+[pi4]
+kernel=kernel8-rpi4.img
+max_framebuffers=2
+
+[all]

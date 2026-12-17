@@ -1,0 +1,76 @@
+diff --git a/include/circle/heapallocator.h b/include/circle/heapallocator.h
+index e82cb51a..e7a3db96 100644
+--- a/include/circle/heapallocator.h
++++ b/include/circle/heapallocator.h
+@@ -117,6 +117,7 @@ private:
+ 	u8		*m_pLimit;
+ 	size_t	 	 m_nReserve;
+ 	THeapBlockBucket m_Bucket[HEAP_BLOCK_MAX_BUCKETS+1];
++	THeapBlockHeader *m_pLargeFree;	// freed blocks above the largest bucket (BMCA: reused)
+ 	CSpinLock	 m_SpinLock;
+ 
+ 	static u32 s_nBucketSize[];
+diff --git a/lib/heapallocator.cpp b/lib/heapallocator.cpp
+index f1f93839..3e32777d 100644
+--- a/lib/heapallocator.cpp
++++ b/lib/heapallocator.cpp
+@@ -31,6 +31,7 @@ CHeapAllocator::CHeapAllocator (const char *pHeapName)
+ 	m_nReserve (0)
+ {
+ 	memset (m_Bucket, 0, sizeof m_Bucket);
++	m_pLargeFree = 0;
+ 
+ 	unsigned nBuckets = sizeof s_nBucketSize / sizeof s_nBucketSize[0];
+ 	if (nBuckets > HEAP_BLOCK_MAX_BUCKETS)
+@@ -96,8 +97,30 @@ void *CHeapAllocator::DoAllocate (size_t nSize)
+ 		}
+ 	}
+ 
+-	THeapBlockHeader *pBlockHeader;
+-	if (   pBucket->nSize > 0
++	THeapBlockHeader *pBlockHeader = 0;
++	if (pBucket->nSize == 0)
++	{
++		// BMCA: a large block freed before, the smallest that fits (it keeps its size)
++		THeapBlockHeader **ppBest = 0;
++		for (THeapBlockHeader **pp = &m_pLargeFree; *pp != 0; pp = &(*pp)->pNext)
++		{
++			if (   (*pp)->nSize >= nSize
++			    && (ppBest == 0 || (*pp)->nSize < (*ppBest)->nSize))
++			{
++				ppBest = pp;
++			}
++		}
++		if (ppBest != 0)
++		{
++			pBlockHeader = *ppBest;
++			*ppBest = pBlockHeader->pNext;
++		}
++	}
++	if (pBlockHeader != 0)
++	{
++		assert (pBlockHeader->nMagic == HEAP_BLOCK_FREE_MAGIC);
++	}
++	else if (   pBucket->nSize > 0
+ 	    && (pBlockHeader = pBucket->pFreeList) != 0)
+ 	{
+ 		assert (pBlockHeader->nMagic == HEAP_BLOCK_FREE_MAGIC);
+@@ -237,12 +260,12 @@ void CHeapAllocator::DoFree (void *pBlock)
+ 		}
+ 	}
+ 
+-#ifdef HEAP_DEBUG
+-	CLogger::Get ()->Write (m_pHeapName, LogDebug, "Trying to free large block (size %u)",
+-				pBlockHeader->nSize);
+-
+-	pBlockHeader->nMagic = 0;
+-#endif
++	// BMCA: keep large blocks for reuse (they were lost before: each new
++	// screen mode leaked its buffers until the heap was empty)
++	m_SpinLock.Acquire ();
++	pBlockHeader->pNext = m_pLargeFree;
++	m_pLargeFree = pBlockHeader;
++	m_SpinLock.Release ();
+ }
+ 
+ #ifdef HEAP_DEBUG

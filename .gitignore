@@ -1,0 +1,6 @@
+work/
+*.o
+*.d
+*.elf
+*.map
+*.lst

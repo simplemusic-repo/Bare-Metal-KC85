@@ -1,0 +1,131 @@
+diff --git a/addon/fatfs/diskio.cpp b/addon/fatfs/diskio.cpp
+index 086bfdbd..9183dbf5 100644
+--- a/addon/fatfs/diskio.cpp
++++ b/addon/fatfs/diskio.cpp
+@@ -41,6 +41,67 @@ static CDevice *s_pVolume[FF_VOLUMES] = {0};
+ static u8 *s_pBuffer = 0;
+ static unsigned s_nBufferSize = 0;
+ 
++/* BMCA: sector cache for single-sector reads (directories, FAT, the
++   FatFs window). Looking up a file scans its directory sector by sector;
++   uncached, every file open read the whole directory from the SD card
++   again. Direct-mapped, write-through (writes update cached sectors). */
++#include <circle/spinlock.h>
++#define DISK_CACHE_ENTRIES	8192		/* 4 MB */
++struct TDiskCacheTag { LBA_t nSector; BYTE nDrive; BYTE bValid; };
++static TDiskCacheTag *s_pCacheTag = 0;
++static u8 *s_pCacheData = 0;
++static CSpinLock s_DiskLock (TASK_LEVEL);	/* also keeps Seek + Read/Write together */
++unsigned long long g_nDiskCacheHits, g_nDiskCacheMisses, g_nDiskReadsMulti;
++
++static void DiskCacheInit (void)
++{
++	if (s_pCacheTag != 0) return;
++	s_pCacheTag = new TDiskCacheTag[DISK_CACHE_ENTRIES];
++	s_pCacheData = new u8[(size_t) DISK_CACHE_ENTRIES * SECTOR_SIZE];
++	if (s_pCacheTag == 0 || s_pCacheData == 0) { s_pCacheTag = 0; return; }
++	for (unsigned i = 0; i < DISK_CACHE_ENTRIES; i++) s_pCacheTag[i].bValid = 0;
++}
++
++static unsigned DiskCacheSlot (BYTE pdrv, LBA_t sector)
++{
++	return (unsigned) ((sector ^ ((LBA_t) pdrv << 20)) % DISK_CACHE_ENTRIES);
++}
++
++static void DiskCacheStore (BYTE pdrv, LBA_t sector, const BYTE *p)
++{
++	if (s_pCacheTag == 0) return;
++	unsigned i = DiskCacheSlot (pdrv, sector);
++	memcpy (s_pCacheData + (size_t) i * SECTOR_SIZE, p, SECTOR_SIZE);
++	s_pCacheTag[i].nSector = sector;
++	s_pCacheTag[i].nDrive = pdrv;
++	s_pCacheTag[i].bValid = 1;
++}
++
++static bool DiskCacheLookup (BYTE pdrv, LBA_t sector, BYTE *p)
++{
++	if (s_pCacheTag == 0) return false;
++	unsigned i = DiskCacheSlot (pdrv, sector);
++	const TDiskCacheTag &T = s_pCacheTag[i];
++	if (!T.bValid || T.nSector != sector || T.nDrive != pdrv) return false;
++	memcpy (p, s_pCacheData + (size_t) i * SECTOR_SIZE, SECTOR_SIZE);
++	return true;
++}
++
++/* sectors that are written: keep cached copies current */
++static void DiskCacheUpdate (BYTE pdrv, LBA_t sector, UINT count, const BYTE *p)
++{
++	if (s_pCacheTag == 0) return;
++	for (UINT n = 0; n < count; n++)
++	{
++		unsigned i = DiskCacheSlot (pdrv, sector + n);
++		TDiskCacheTag &T = s_pCacheTag[i];
++		if (T.bValid && T.nSector == sector + n && T.nDrive == pdrv)
++		{
++			memcpy (s_pCacheData + (size_t) i * SECTOR_SIZE, p + (size_t) n * SECTOR_SIZE, SECTOR_SIZE);
++		}
++	}
++}
++
+ 
+ 
+ /*-----------------------------------------------------------------------*/
+@@ -124,6 +185,16 @@ DRESULT disk_read (
+ 		return RES_NOTRDY;
+ 	}
+ 
++	s_DiskLock.Acquire ();
++	DiskCacheInit ();
++	if (count == 1 && DiskCacheLookup (pdrv, sector, buff))
++	{
++		g_nDiskCacheHits++;
++		s_DiskLock.Release ();
++		return RES_OK;
++	}
++	if (count == 1) g_nDiskCacheMisses++; else g_nDiskReadsMulti++;
++
+ 	/* Ensure that the transfer buffer is word aligned */
+ 	BYTE *pBuffer = buff;
+ 	unsigned nSize = count * SECTOR_SIZE;
+@@ -148,6 +219,7 @@ DRESULT disk_read (
+ 
+ 	if (pDevice->Read (pBuffer, nSize) < 0)
+ 	{
++		s_DiskLock.Release ();
+ 		return RES_ERROR;
+ 	}
+ 
+@@ -155,6 +227,11 @@ DRESULT disk_read (
+ 	{
+ 		memcpy (buff, pBuffer, nSize);
+ 	}
++	if (count == 1)
++	{
++		DiskCacheStore (pdrv, sector, buff);
++	}
++	s_DiskLock.Release ();
+ 
+ 	return RES_OK;
+ }
+@@ -185,6 +262,10 @@ DRESULT disk_write (
+ 		return RES_NOTRDY;
+ 	}
+ 
++	s_DiskLock.Acquire ();
++	DiskCacheInit ();
++	DiskCacheUpdate (pdrv, sector, count, buff);
++
+ 	/* Ensure that the transfer buffer is word aligned */
+ 	const BYTE *pBuffer = buff;
+ 	unsigned nSize = count * SECTOR_SIZE;
+@@ -211,8 +292,10 @@ DRESULT disk_write (
+ 
+ 	if (pDevice->Write (pBuffer, nSize) < 0)
+ 	{
++		s_DiskLock.Release ();
+ 		return RES_ERROR;
+ 	}
++	s_DiskLock.Release ();
+ 
+ 	return RES_OK;
+ }

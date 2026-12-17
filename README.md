@@ -1,0 +1,61 @@
+# BM-KC85/4
+
+Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten im CAOS.
+
+- **Raspberry Pi 3 (B, B+, A+), Zero 2 W, 4 und 400**, ein Image für alle
+- CAOS 4.2 und HC-BASIC, dazu die Module M012 (TEXOR), M026 (FORTH),
+  M027 (Entwicklung), M022 (16 KB RAM) und M011 (64 KB RAM)
+- Programme `.KCC` und `.TAP` mit **F12** laden
+- Ton über Klinke oder HDMI
+- Datenpartition `KC85` (exFAT): der Pi legt sie beim ersten Start über die ganze Karte an
+
+## Bedienung
+
+| Taste | Wirkung |
+|---|---|
+| **F11** oder **Strg + Esc** | Einstellungen |
+| **F12** oder **Strg + Tab** | Programme, RESET |
+| Esc / Umschalt + Esc | BRK / STOP |
+| F1–F6, mit Umschalt | F1–F6, F7–FC |
+| Entf / Rücktaste / Einfg | DEL / CLR / INS |
+| Pos1 / Umschalt + Pos1 | HOME / CLS |
+| Feststelltaste | SHIFT LOCK |
+
+Wie am KC kommen Großbuchstaben ohne und Kleinbuchstaben mit Umschalt.
+
+## Karte
+
+| Ordner | Inhalt |
+|---|---|
+| `rom` | ROMs, siehe unten |
+| `programme` | Programme, auch in Unterordnern |
+| `sys` | Einstellungen (`kc85.ini`); eine leere `log.txt` hier schaltet das Protokoll ein |
+
+## ROMs
+
+Die ROMs des KC85/4 sind nicht dabei. Fehlen sie, zeigt der Pi ein Fenster, welche er
+braucht. Sie kommen auf das Laufwerk `KC85` in den Ordner `rom`; der Dateiname ist egal,
+erkannt werden sie am Inhalt.
+
+| Datei | Größe | Inhalt |
+|---|---|---|
+| `caos42_c000.bin` | 4 KB | CAOS 4.2, Teil C (nötig) |
+| `caos42_e000.bin` | 8 KB | CAOS 4.2, Teil E (nötig) |
+| `basic_c000.bin` | 8 KB | HC-BASIC (nötig) |
+| `m012.bin`, `m026.bin`, `m027.bin` | je 8 KB | Module TEXOR, FORTH, Entwicklung |
+
+## Bauen
+
+```bash
+scripts/setup.sh          # einmalig: Compiler, Circle, Firmware
+tests/run.sh              # Tests am PC, ROMs in work/roms
+scripts/build-kernel.sh   # Kernel für Pi 3 und Pi 4/400
+scripts/make-image.sh     # work/out/BM-KC85-4v….img
+scripts/qemu-run.py work/out/….img work/qemu 15 shot:bild   # Start in QEMU (Pi 3, ohne Ton)
+```
+
+## Herkunft und Lizenz
+
+GPL 3 (`LICENSE`), wegen [Circle](https://github.com/rsta2/circle) von Rene Stange.
+Der KC85/4-Kern stammt aus [chips](https://github.com/floooh/chips) von Andre Weißflog
+(zlib-Lizenz, `third_party/chips`).

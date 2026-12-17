@@ -1,0 +1,205 @@
+// Runs the KC85/4, the key map and the menus on a PC and saves pictures.
+//   tests/run.sh [folder for pictures]
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include "kccore.h"
+#include "menu.h"
+#include "keymap.h"
+
+static uint8_t s_Buf[MENU_WIDTH * MENU_HEIGHT];
+static int s_nBad;
+static long s_nSamples, s_nCross;
+static float s_fMax;
+static const char *s_pOut = ".";
+static TSettings s_Set = { { 0, 0 }, 0, 7, 0 };
+
+static void Check (const char *pWhat, int bOK)
+{
+	printf ("%-52s %s\n", pWhat, bOK ? "ok" : "FEHLER");
+	if (!bOK) s_nBad++;
+}
+static void Audio (const float *p, int n)
+{
+	static float fLast;
+	for (int i = 0; i < n; i++)
+	{
+		if ((p[i] > 0) != (fLast > 0)) s_nCross++;
+		fLast = p[i];
+		if (fabsf (p[i]) > s_fMax) s_fMax = fabsf (p[i]);
+	}
+	s_nSamples += n;
+}
+static void Shot (const char *pName, const uint8_t *b)
+{
+	char Path[300];
+	snprintf (Path, sizeof Path, "%s/%s.ppm", s_pOut, pName);
+	FILE *f = fopen (Path, "wb");
+	fprintf (f, "P6 320 256 255\n");
+	for (int y = 0; y < 256; y++) for (int x = 0; x < 320; x++)
+	{
+		uint32_t c = KcPalette ()[b[y * 512 + x]];
+		fputc (c, f); fputc (c >> 8, f); fputc (c >> 16, f);
+	}
+	fclose (f);
+}
+static void MenuShot (const char *pName)
+{
+	char Path[300];
+	snprintf (Path, sizeof Path, "%s/%s.ppm", s_pOut, pName);
+	FILE *f = fopen (Path, "wb");
+	fprintf (f, "P6 640 512 255\n");
+	for (int y = 0; y < 512; y++) for (int x = 0; x < 640; x++)
+	{
+		uint8_t i = s_Buf[y / 2 * 640 + x];
+		uint32_t c = KcPalette ()[i & 63];
+		if (i & MENU_DIM) c = c >> 1 & 0x7F7F7F;
+		fputc (c, f); fputc (c >> 8, f); fputc (c >> 16, f);
+	}
+	fclose (f);
+}
+static void Run (int n) { while (n--) KcRunFrame (); }
+static void Type (const char *p)
+{
+	for (; *p; p++) { int c = *p == '\n' ? 13 : *p; KcKey (c, true); Run (4); KcKey (c, false); Run (c == 13 ? 25 : 4); }
+}
+// text in the CAOS screen buffer (B200, 40 columns)
+static int OnScreen (const char *p)
+{
+	size_t n = strlen (p);
+	for (unsigned a = 0xB200; a + n <= 0xB700; a++)
+	{
+		size_t i = 0;
+		while (i < n && KcPeek (a + i) == (uint8_t) p[i]) i++;
+		if (i == n) return 1;
+	}
+	return 0;
+}
+static unsigned List (const char *pPath, TMenuFile *f, unsigned nMax)
+{
+	unsigned n = pPath[0] ? 3 : 60;
+	for (unsigned i = 0; i < n && i < nMax; i++)
+	{
+		f[i].bDir = !pPath[0] && i < 2;
+		snprintf (f[i].Name, sizeof f[i].Name, f[i].bDir ? "SPIELE%u" : "PROGRAMM%02u.KCC", i);
+	}
+	return n;
+}
+static char s_Loaded[256];
+static bool Load (const char *p, char *t, unsigned n) { strcpy (s_Loaded, p); (void) t; (void) n; return true; }
+static int s_nSaved, s_nReset;
+static bool Save (void) { s_nSaved++; return true; }
+static void Reset (void) { s_nReset++; KcReset (); }
+static void Nothing (void) {}
+static void Info (unsigned i, char *t, unsigned n)
+{
+	static const char *const T[] = { "Pi 3 Model B", "1200 MHz", "48 Grad", "41%", "1920x1080" };
+	snprintf (t, n, "%s", T[i]);
+}
+
+int main (int argc, char **argv)
+{
+	static uint8_t Rom[KcRomCount][8192];
+	if (argc > 2) s_pOut = argv[2];
+	for (int r = 0; r < KcRomCount; r++)
+	{
+		char Path[300];
+		snprintf (Path, sizeof Path, "%s/%s", argv[1], KcRomInfo (r)->pName);
+		FILE *f = fopen (Path, "rb");
+		if (!f) { perror (Path); return 1; }
+		size_t n = fread (Rom[r], 1, sizeof Rom[r], f);
+		fclose (f);
+		Check (KcRomInfo (r)->pName, KcFindRom (Rom[r], n) == r);
+		KcSetRom (r, Rom[r], n);
+	}
+	Check ("Fremdes ROM wird nicht erkannt", KcFindRom (Rom[0], 4095) < 0 && KcFindRom (s_Buf, 8192) < 0);
+	Check ("Start", KcInit (48000, Audio));
+	int nBoot = 0;
+	while (nBoot < 500 && !OnScreen ("V24DUP")) { Run (1); nBoot++; }
+	printf ("CAOS-Menue nach %d Bildern\n", nBoot);
+	Check ("CAOS-Menue erscheint", OnScreen ("KC-CAOS 4.2") && OnScreen ("V24DUP"));
+	Run (50); Shot ("1_caos", KcPicture ());
+	Type ("BASIC\n"); Run (100); Type ("\n"); Run (250);
+	Check ("BASIC meldet sich", OnScreen ("BYTES FREE"));
+	Type ("10 PRINT \"HALLO KC\"\n20 GOTO 10\n"); Type ("RUN\n"); Run (50);
+	Check ("BASIC-Programm laeuft", OnScreen ("HALLO KC"));
+	KcKey (3, true); Run (30); KcKey (3, false); Run (30);
+	Check ("BRK haelt an", OnScreen ("BREAK IN"));
+	s_nCross = 0; s_fMax = 0; s_nSamples = 0;
+	Type ("SOUND 34,1,34,1,20,0\n");
+	long n0 = s_nSamples; Run (50); (void) n0;
+	printf ("Ton: max %.3f, %ld Nulldurchgaenge\n", s_fMax, s_nCross);
+	Check ("SOUND macht Ton", s_fMax > 0.02f && s_nCross > 100);
+	s_nSamples = 0; Run (500);
+	double fRate = s_nSamples / (500 * KC_FRAME_US / 1e6);
+	printf ("Abtastrate %.0f\n", fRate);
+	Check ("Abtastrate stimmt auf 1 %", fabs (fRate - 48000) < 480);
+
+	// KCC and TAP: LD A,'K' / CALL F003 (24h) ... writes a character and returns
+	uint8_t Kcc[128 + 128 + 4096] = { 0 }, Tap[17 + 128 + 129 + 4096] = { 0 };
+	static const uint8_t Code[] = { 0x3E, 'Q', 0xCD, 0x03, 0xF0, 0x24, 0x18, 0xF9 };
+	memcpy (Kcc, "TEST       KCC", 14);
+	Kcc[16] = 3; Kcc[18] = 0x02; Kcc[20] = 0x02; Kcc[19] = 0x80; Kcc[22] = 0x02;
+	memcpy (Kcc + 128, Code, sizeof Code);
+	bool bStarted;
+	KcReset (); Run (nBoot + 50);
+	Check ("KCC laden", KcLoad (Kcc, 256, true, &bStarted) == KcLoadOK && bStarted);
+	Run (30); Check ("KCC laeuft", OnScreen ("QQQQQQQQ"));
+	memcpy (Tap, "\xC3KC-TAPE by AF. \x01", 17); memcpy (Tap + 17, Kcc, 128); Tap[145] = 1; memcpy (Tap + 146, Kcc + 128, 128);
+	KcReset (); Run (nBoot + 50);
+	Check ("TAP laden", KcLoad (Tap, 274, true, &bStarted) == KcLoadOK && bStarted);
+	Run (30); Check ("TAP laeuft", OnScreen ("QQQQQQQQ"));
+	Check ("Muell wird abgelehnt", KcLoad (Rom[1] + 100, 1000, true, &bStarted) != KcLoadOK);
+	Check ("Leere Datei wird abgelehnt", KcLoad (Kcc, 0, true, &bStarted) != KcLoadOK);
+	Kcc[19] = 0xFF; Kcc[20] = 0xFF;
+	static uint8_t Big[70000]; memcpy (Big, Kcc, 256);
+	Check ("Endadresse FFFF wird abgelehnt", KcLoad (Big, 66000, true, &bStarted) == KcLoadBadAddress);
+
+	// modules
+	KcSetModule (0, KcModM022); KcSetModule (1, KcModM027); KcReset (); Run (nBoot + 50);
+	Type ("MODUL\n"); Run (60); Shot ("2_modul", KcPicture ());
+	Check ("CAOS sieht M022 (F4) und M027 (FB)", OnScreen ("F4") && OnScreen ("FB"));
+	Type ("SWITCH 0C C1\nMENU\n"); Run (60); Shot ("3_edas", KcPicture ());
+	Check ("M027: EDAS im Menue", OnScreen ("EDAS"));
+	KcSetModule (0, 0); KcSetModule (1, 0); KcReset (); Run (nBoot + 50);
+
+	// key map
+	Check ("Tasten: y/z, Umlaute, Enter", KeymapToKC (0x1C, 0, 0) == 'Z' && KeymapToKC (0x1D, 1, 0) == 'y'
+	       && KeymapToKC (0x34, 0, 0) == '{' && KeymapToKC (0x28, 0, 0) == 13 && KeymapToKC (0x14, 0, 1) == '@'
+	       && KeymapToKC (0xFF, 0, 0) == 0);
+
+	// menus
+	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, Info };
+	MenuInit (&Host, &s_Set, "v0.02"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
+	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
+	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
+	Check ("Programm aus Unterordner", !strcmp (s_Loaded, "SPIELE1/PROGRAMM02.KCC") && !MenuIsOpen ());
+	MenuKey (MenuKeyF12); MenuKey (MenuKeyBack); MenuKey (MenuKeyUp); MenuKey (MenuKeyUp); MenuKey (MenuKeyEnter);
+	Check ("Zurueck nach oben, Liste laeuft um", !strcmp (s_Loaded, "PROGRAMM59.KCC"));
+	MenuKey (MenuKeyF12); MenuKey (MenuKeyRight); MenuKey (MenuKeyEnter);
+	Check ("Reiter RESET", s_nReset == 1 && !MenuIsOpen ()); Run (nBoot + 50);
+
+	MenuKey (MenuKeyF11); MenuDraw (s_Buf, KcPicture ()); MenuShot ("m2_system");
+	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyDown); MenuKey (MenuKeyRight); MenuKey (MenuKeyRight);
+	Check ("Modul gewaehlt", s_Set.nModule[1] == KcModM011 && s_Set.nModule[0] == 0);
+	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m3_module");
+	MenuKey (MenuKeyEsc); Check ("Esc geht erst nach links", MenuIsOpen ());
+	for (int a = 2; a < 10; a++)
+	{
+		char Name[32]; snprintf (Name, sizeof Name, "m4_%d", a);
+		MenuKey (MenuKeyDown); MenuDraw (s_Buf, KcPicture ()); MenuShot (Name);
+	}
+	for (int i = 0; i < 5; i++) MenuKey (MenuKeyUp);
+	MenuKey (MenuKeyEnter); Check ("Speichern", s_nSaved == 1);
+	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m5_speichern");
+	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); Check ("Standard", s_Set.nModule[1] == 0 && s_Set.nVolume == 7);
+	MenuKey (MenuKeyEsc); Check ("Esc schliesst", !MenuIsOpen ());
+	MenuDrawMessage (s_Buf, "Erster Start", "Die SD-Karte wird eingerichtet.\n\nBitte nicht ausschalten!"); MenuShot ("m6_meldung");
+	// every key in every place, 200000 random keys: nothing may crash or hang
+	srand (1); for (int i = 0; i < 200000; i++) { MenuKey (rand () % 14); if (i % 50 == 0) MenuDraw (s_Buf, KcPicture ()); }
+	Check ("Zufallstasten in den Menues", 1);
+	printf (s_nBad ? "%d Fehler\n" : "alles ok\n", s_nBad);
+	return s_nBad != 0;
+}

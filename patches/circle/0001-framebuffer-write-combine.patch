@@ -1,0 +1,53 @@
+diff --git a/include/circle/translationtable64.h b/include/circle/translationtable64.h
+index 105a523f..be7805b8 100644
+--- a/include/circle/translationtable64.h
++++ b/include/circle/translationtable64.h
+@@ -28,6 +28,7 @@
+ #define ATTRINDX_NORMAL		0
+ #define ATTRINDX_DEVICE		1
+ #define ATTRINDX_COHERENT	2
++#define ATTRINDX_WRITECOMB	3	// BMCA: normal non-cacheable (framebuffer)
+ 
+ class CTranslationTable
+ {
+diff --git a/lib/memory64.cpp b/lib/memory64.cpp
+index 5a7543a2..ed039875 100644
+--- a/lib/memory64.cpp
++++ b/lib/memory64.cpp
+@@ -182,7 +182,8 @@ void CMemorySystem::EnableMMU (void)
+ 
+ 	u64 nMAIR_EL1 =   0xFF << ATTRINDX_NORMAL*8	// inner/outer write-back non-transient, allocating
+ 	                | 0x04 << ATTRINDX_DEVICE*8	// Device-nGnRE
+-	                | 0x00 << ATTRINDX_COHERENT*8;	// Device-nGnRnE
++	                | 0x00 << ATTRINDX_COHERENT*8	// Device-nGnRnE
++	                | 0x44 << ATTRINDX_WRITECOMB*8;	// BMCA: normal non-cacheable
+ 	asm volatile ("msr mair_el1, %0" : : "r" (nMAIR_EL1));
+ 
+ 	assert (m_pTranslationTable != 0);
+diff --git a/lib/translationtable64.cpp b/lib/translationtable64.cpp
+index adc99bb2..0536ae99 100644
+--- a/lib/translationtable64.cpp
++++ b/lib/translationtable64.cpp
+@@ -20,6 +20,7 @@
+ #include <circle/translationtable64.h>
+ #include <circle/synchronize.h>
+ #include <circle/sysconfig.h>
++#include <circle/bcm2835.h>
+ #include <circle/alloc.h>
+ #include <circle/util.h>
+ #include <assert.h>
+@@ -139,7 +140,13 @@ TARMV8MMU_LEVEL3_DESCRIPTOR *CTranslationTable::CreateLevel3Table (uintptr nBase
+ 			        && nBaseAddress < MEM_HIGHMEM_START)
+ 			    || nBaseAddress > MEM_HIGHMEM_END)
+ #else
+-			if (nBaseAddress >= m_nMemSize)
++			if (nBaseAddress >= m_nMemSize && nBaseAddress < ARM_IO_BASE)
++			{
++				// BMCA: GPU memory (framebuffer) as write-combining
++				pDesc->AttrIndx = ATTRINDX_WRITECOMB;
++				pDesc->SH	= ATTRIB_SH_OUTER_SHAREABLE;
++			}
++			else if (nBaseAddress >= m_nMemSize)
+ #endif
+ 			{
+ 				pDesc->AttrIndx = ATTRINDX_DEVICE;
