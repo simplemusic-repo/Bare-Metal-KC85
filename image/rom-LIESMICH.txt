@@ -3,10 +3,16 @@ ROMs fuer BM-KC85/4
 
 Diese Dateien gehoeren hierher. Der Name ist egal, der Inhalt wird erkannt.
 
-noetig:
+fuer den KC85/4:
   caos42_c000.bin   4 KB   CAOS 4.2, Teil C
   caos42_e000.bin   8 KB   CAOS 4.2, Teil E
   basic_c000.bin    8 KB   HC-BASIC
+
+fuer den KC85/3:
+  caos31_e000.bin   8 KB   CAOS 3.1
+  basic_c000.bin    8 KB   HC-BASIC (dasselbe wie oben)
+
+Einer der beiden Rechner genuegt.
 
 Module (nur wenn gewuenscht):
   m012.bin          8 KB   TEXOR

@@ -40,6 +40,7 @@ typedef struct
 	unsigned nResolution, n60Hz;	// hdmimode.h
 	unsigned nShape;		// scale.h
 	unsigned nLine85_3;		// KcSetLine85_3()
+	unsigned nModel;		// KcModel...
 }
 TSettings;
 

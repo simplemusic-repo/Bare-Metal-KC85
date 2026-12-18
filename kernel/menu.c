@@ -237,7 +237,7 @@ static unsigned Rows (void)
 {
 	switch (s_nArea)
 	{
-	case AreaSystem:  return 1;
+	case AreaSystem:  return 2;
 	case AreaModules: return 2;
 	case AreaPicture: return 5;
 	case AreaSound:	  return 2;
@@ -265,6 +265,13 @@ static void ChangeValue (int nStep)
 		s_pSet->nModule[s_nRow] = m;
 		ApplyModules ();
 	}
+	else if (s_nArea == AreaSystem)
+	{
+		unsigned nOther = s_pSet->nModel == KcModel4 ? KcModel3 : KcModel4;
+		if (s_nRow != 0 || !KcModelAvailable (nOther)) return;
+		s_pSet->nModel = nOther;
+		KcSetModel (nOther);
+	}
 	else if (s_nArea == AreaPicture)
 	{
 		if (s_nRow == 0) s_pSet->nResolution = (s_pSet->nResolution + HdmiCount () + nStep) % HdmiCount ();
@@ -272,6 +279,7 @@ static void ChangeValue (int nStep)
 		else if (s_nRow == 2) s_pSet->nShape = (s_pSet->nShape + ShapeCount + nStep) % ShapeCount;
 		else if (s_nRow == 4)
 		{
+			if (KcModel () == KcModel3) return;
 			s_pSet->nLine85_3 ^= 1;
 			KcSetLine85_3 (s_pSet->nLine85_3);
 		}
@@ -316,7 +324,7 @@ static void KeySettings (unsigned nKey)
 		case MenuKeyRight:	ChangeValue (1); break;
 		case MenuKeyBack:	s_bRight = false; break;
 		case MenuKeyEnter:
-			if (s_nArea == AreaSystem) ResetFromMenu ();
+			if (s_nArea == AreaSystem && s_nRow == 1) ResetFromMenu ();
 			else ChangeValue (1);
 			break;
 		}
@@ -344,6 +352,8 @@ static void KeySettings (unsigned nKey)
 			break;
 		case ActDefaults:
 			MenuDefaults (s_pSet);
+			if (!KcModelAvailable (s_pSet->nModel)) s_pSet->nModel = KcModel ();
+			KcSetModel (s_pSet->nModel);
 			KcSetLine85_3 (s_pSet->nLine85_3);
 			ApplyModules ();
 			Copy (s_Text, "Grundeinstellung geladen, noch nicht gespeichert.", sizeof s_Text);
@@ -415,7 +425,7 @@ static void DrawSettings (void)
 	static const char *const Shape[ShapeCount] = { "automatisch", "5:4", "4:3", "16:10", "16:9", "ohne Korrektur" };
 	static const char *const Scan[MenuScanCount] = { "aus", "leicht", "stark" };
 	Window (WX, WY, WW, WH);
-	Text (WX + 16, WY + 9, "KC85/4 Einstellungen", INK);
+	Text (WX + 16, WY + 9, KcModel () == KcModel3 ? "KC85/3 Einstellungen" : "KC85/4 Einstellungen", INK);
 	TextRight (WX + WW - 16, WY + 9, s_pVersion, SOFT);
 	Box (WX + 16, WY + 21, WW - 32, 1, ACCENT);
 	Box (RIGHT_X - 10, WY + 26, 2, 180, SOFT);
@@ -433,23 +443,38 @@ static void DrawSettings (void)
 	switch (s_nArea)
 	{
 	case AreaSystem:
-		Option (0, "KC aus- und wieder einschalten", 0);
-		Text (RIGHT_X, ROW_Y (2), "Rechner", SOFT);
-		Text (RIGHT_X + 152, ROW_Y (2), "KC85/4, 64 KB RAM, 1,77 MHz", INK);
-		Text (RIGHT_X, ROW_Y (3), "Betriebssystem", SOFT);
-		Text (RIGHT_X + 152, ROW_Y (3), "CAOS 4.2 mit HC-BASIC", INK);
-		Info (5, "Raspberry Pi", MenuInfoBoard);
-		Info (6, "Pi-Takt", MenuInfoClock);
-		Info (7, "Temperatur", MenuInfoTemperature);
-		Info (8, "Auslastung", MenuInfoLoad);
+		{
+			bool b3 = KcModel () == KcModel3;
+			Option (0, "Rechner", s_pSet->nModel == KcModel3 ? "KC85/3" : "KC85/4");
+			Option (1, "KC aus- und wieder einschalten (RESET)", 0);
+			Text (RIGHT_X, ROW_Y (3), "L{uft gerade", SOFT);
+			Text (RIGHT_X + 152, ROW_Y (3), b3 ? "KC85/3, 16 KB RAM, 1,75 MHz" : "KC85/4, 64 KB RAM, 1,77 MHz", INK);
+			Text (RIGHT_X, ROW_Y (4), "Betriebssystem", SOFT);
+			Text (RIGHT_X + 152, ROW_Y (4), b3 ? "CAOS 3.1 mit HC-BASIC" : "CAOS 4.2 mit HC-BASIC", INK);
+			Info (6, "Raspberry Pi", MenuInfoBoard);
+			Info (7, "Pi-Takt", MenuInfoClock);
+			Info (8, "Temperatur", MenuInfoTemperature);
+			Info (9, "Auslastung", MenuInfoLoad);
+			if (s_pSet->nModel != KcModel ()) Note (11, "Der neue Rechner startet mit RESET.", ACCENT);
+			else if (!KcModelAvailable (b3 ? KcModel4 : KcModel3))
+			{
+				Note (11, b3 ? "F}r den KC85/4 fehlen ROMs:" : "F}r den KC85/3 fehlt ein ROM:", SOFT);
+				Note (12, b3 ? "caos42_c000.bin, caos42_e000.bin" : "caos31_e000.bin", SOFT);
+			}
+		}
 		break;
 	case AreaModules:
 		Option (0, "Schacht 08", KcModuleName (s_pSet->nModule[0]));
 		Option (1, "Schacht 0C", KcModuleName (s_pSet->nModule[1]));
 		Note (4, "ROM-Module im CAOS einschalten und", SOFT);
 		Note (5, "danach das Men} neu zeigen, z. B.:", SOFT);
-		Note (7, s_pSet->nModule[0] >= KcModM026 ? "%SWITCH 08 C1" : "%SWITCH 0C C1", INK);
-		Note (8, "%MENU", INK);
+		{
+			// on the KC85/3 the built-in BASIC is in the way of the module
+			unsigned r = 7;
+			if (KcModel () == KcModel3) Note (r++, "%SWITCH 02 00", INK);
+			Note (r++, s_pSet->nModule[0] >= KcModM026 ? "%SWITCH 08 C1" : "%SWITCH 0C C1", INK);
+			Note (r, "%MENU", INK);
+		}
 		if (s_pSet->nModule[0] != s_nStartModule[0] || s_pSet->nModule[1] != s_nStartModule[1])
 			Note (11, "Gilt nach RESET (System oder F12).", ACCENT);
 		break;
@@ -458,7 +483,7 @@ static void DrawSettings (void)
 		Option (1, "Bildrate", s_pSet->nResolution == HDMI_AUTO ? "wie Monitor" : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
 		Option (2, "Monitorform", Shape[s_pSet->nShape % ShapeCount]);
 		Option (3, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
-		Option (4, "Bildtakt", s_pSet->nLine85_3 ? "wie KC85/3" : "KC85/4");
+		Option (4, "Bildtakt", KcModel () == KcModel3 ? "KC85/3 (fest)" : s_pSet->nLine85_3 ? "wie KC85/3" : "KC85/4");
 		Info (6, "L{uft gerade", MenuInfoMonitor);
 		Note (8, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
 		Note (9, "Bildtakt: Streifen in Digger u. a.", SOFT);
@@ -580,7 +605,7 @@ void MenuDraw (uint8_t *pBuffer, const uint8_t *pKC)
 
 void MenuDrawMessage (uint8_t *pBuffer, const char *pTitle, const char *pText)
 {
-	const int X = 120, Y = 50, W = 400, H = 150;
+	const int X = 120, Y = 32, W = 400, H = 188;
 	s_pBuf = pBuffer;
 	Background (0);
 	Window (X, Y, W, H);

@@ -32,7 +32,8 @@ static const char From[] = "kernel";
 
 #define SETTINGS_FILE	"SD:/sys/kc85.ini"
 #define HDMI_FILE	"SD2:/hdmi.txt"
-#define BOOT_FRAMES	140		// CAOS takes keys after about 2.2 s
+// CAOS 4.2 takes keys after about 2.2 s, CAOS 3.1 after 6 s
+#define BOOT_FRAMES	(KcModel () == KcModel3 ? 320u : 140u)
 
 CKernel *CKernel::s_pThis = nullptr;
 
@@ -284,7 +285,7 @@ bool CKernel::LoadRoms (void)
 		f_closedir (&Dir);
 	}
 
-	CString Missing;
+	CString Missing[KcModelCount];
 	for (unsigned r = 0; r < KcRomCount; r++)
 	{
 		const TKcRomInfo *p = KcRomInfo (r);
@@ -300,24 +301,26 @@ bool CKernel::LoadRoms (void)
 			}
 		}
 		if (bHave[r]) continue;
-		m_Logger.Write (From, p->bNeeded ? LogError : LogNotice, "%s: not there", p->pName);
-		if (p->bNeeded)
+		m_Logger.Write (From, p->nModels ? LogWarning : LogNotice, "%s: not there", p->pName);
+		for (unsigned m = 0; m < KcModelCount; m++)
 		{
+			if (!(p->nModels >> m & 1)) continue;
 			CString Line;
-			Line.Format ("  %s  (%u KB)\n", p->pName, p->nSize / 1024);
-			Missing.Append (Line);
+			Line.Format ("  %s\n", p->pName);
+			Missing[m].Append (Line);
 		}
 	}
-	if (Missing.GetLength () == 0)
+	// one complete model is enough
+	if (KcModelAvailable (KcModel4) || KcModelAvailable (KcModel3))
 	{
-		MenuFontFromCaos (s_Rom[KcRomCaosE]);
+		MenuFontFromCaos (s_Rom[bHave[KcRomCaosE] ? KcRomCaosE : KcRomCaos31]);
 		return true;
 	}
 	CString Text;
-	Text.Format ("Es fehlt:\n\n%s\n"
+	Text.Format ("F}r den KC85/4 fehlt:\n%soder f}r den KC85/3:\n%s\n"
 		     "SD-Karte in den PC oder Mac stecken und\n"
 		     "die Dateien auf das Laufwerk KC85 in\n"
-		     "den Ordner rom kopieren.", (const char *) Missing);
+		     "den Ordner rom kopieren.", (const char *) Missing[KcModel4], (const char *) Missing[KcModel3]);
 	Message ("ROMs fehlen", Text);
 	return false;
 }
@@ -425,6 +428,8 @@ void CKernel::LoadSettings (void)
 				m_Settings.nScanlines = FindName (pValue, s_ScanNames, MenuScanCount, MenuScanOff);
 			else if (strcmp (p, "monitorform") == 0)
 				m_Settings.nShape = FindName (pValue, s_ShapeNames, ShapeCount, ShapeAuto);
+			else if (strcmp (p, "rechner") == 0)
+				m_Settings.nModel = strcmp (pValue, "kc85/3") == 0 ? KcModel3 : KcModel4;
 			else if (strcmp (p, "bildtakt") == 0)
 				m_Settings.nLine85_3 = strcmp (pValue, "kc85/3") == 0;
 			else if (strcmp (p, "lautstaerke") == 0)
@@ -435,6 +440,8 @@ void CKernel::LoadSettings (void)
 		}
 	}
 	KcSetLine85_3 (m_Settings.nLine85_3);
+	if (!KcModelAvailable (m_Settings.nModel)) m_Settings.nModel = m_Settings.nModel == KcModel4 ? KcModel3 : KcModel4;
+	KcSetModel (m_Settings.nModel);
 	for (unsigned i = 0; i < 2; i++)
 	{
 		if (!KcModuleAvailable (m_Settings.nModule[i])) m_Settings.nModule[i] = KcModNone;
@@ -446,10 +453,10 @@ bool CKernel::SaveSettings (void)
 {
 	const TSettings &S = s_pThis->m_Settings;
 	CString Text;
-	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\nbildtakt=%s\r\n",
+	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\nbildtakt=%s\r\nrechner=%s\r\n",
 		     s_ModuleNames[S.nModule[0]], s_ModuleNames[S.nModule[1]], s_SoundNames[S.nSound],
 		     S.nVolume, s_ScanNames[S.nScanlines], s_ShapeNames[S.nShape],
-		     S.nLine85_3 ? "kc85/3" : "kc85/4");
+		     S.nLine85_3 ? "kc85/3" : "kc85/4", S.nModel == KcModel3 ? "kc85/3" : "kc85/4");
 	bool bOK = StorageSave (SETTINGS_FILE, (const char *) Text, Text.GetLength ());
 	// a new HDMI mode is written as "to be tried"; the running one stays in m_Hdmi
 	static bool s_bPending = false;

@@ -1,0 +1,83 @@
+//
+// kcnames3.h -- the chips library is compiled once per model; the copy for the
+// KC85/3 gets names of its own.
+//
+#ifndef _kcnames3_h
+#define _kcnames3_h
+
+#define _z80ctc_write	kc3__z80ctc_write
+#define _z80pio_int	kc3__z80pio_int
+#define _z80pio_iorq	kc3__z80pio_iorq
+#define _z80pio_read_ctrl	kc3__z80pio_read_ctrl
+#define _z80pio_read_data	kc3__z80pio_read_data
+#define _z80pio_read_port_inputs	kc3__z80pio_read_port_inputs
+#define _z80pio_set_port_output_pins	kc3__z80pio_set_port_output_pins
+#define _z80pio_write_ctrl	kc3__z80pio_write_ctrl
+#define _z80pio_write_data	kc3__z80pio_write_data
+#define chips_audio_callback_snapshot_onload	kc3_chips_audio_callback_snapshot_onload
+#define chips_audio_callback_snapshot_onsave	kc3_chips_audio_callback_snapshot_onsave
+#define chips_debug_snapshot_onload	kc3_chips_debug_snapshot_onload
+#define chips_debug_snapshot_onsave	kc3_chips_debug_snapshot_onsave
+#define clk_us_to_ticks	kc3_clk_us_to_ticks
+#define kbd_init	kc3_kbd_init
+#define kbd_key_down	kc3_kbd_key_down
+#define kbd_key_up	kc3_kbd_key_up
+#define kbd_register_key	kc3_kbd_register_key
+#define kbd_register_modifier	kc3_kbd_register_modifier
+#define kbd_register_modifier_column	kc3_kbd_register_modifier_column
+#define kbd_register_modifier_line	kc3_kbd_register_modifier_line
+#define kbd_test_columns	kc3_kbd_test_columns
+#define kbd_test_lines	kc3_kbd_test_lines
+#define kbd_update	kc3_kbd_update
+#define kc85_discard	kc3_kc85_discard
+#define kc85_display_info	kc3_kc85_display_info
+#define kc85_exec	kc3_kc85_exec
+#define kc85_init	kc3_kc85_init
+#define kc85_insert_ram_module	kc3_kc85_insert_ram_module
+#define kc85_insert_rom_module	kc3_kc85_insert_rom_module
+#define kc85_is_valid_kcc	kc3_kc85_is_valid_kcc
+#define kc85_is_valid_kctap	kc3_kc85_is_valid_kctap
+#define kc85_kcc_exec_addr	kc3_kc85_kcc_exec_addr
+#define kc85_key_down	kc3_kc85_key_down
+#define kc85_key_up	kc3_kc85_key_up
+#define kc85_load_snapshot	kc3_kc85_load_snapshot
+#define kc85_mod_name	kc3_kc85_mod_name
+#define kc85_mod_short_name	kc3_kc85_mod_short_name
+#define kc85_quickload	kc3_kc85_quickload
+#define kc85_quickload_return_addr	kc3_kc85_quickload_return_addr
+#define kc85_remove_module	kc3_kc85_remove_module
+#define kc85_reset	kc3_kc85_reset
+#define kc85_save_snapshot	kc3_kc85_save_snapshot
+#define kc85_slot_by_addr	kc3_kc85_slot_by_addr
+#define kc85_slot_cpu_addr	kc3_kc85_slot_cpu_addr
+#define kc85_slot_cpu_visible	kc3_kc85_slot_cpu_visible
+#define kc85_slot_ctrl	kc3_kc85_slot_ctrl
+#define kc85_slot_mod_name	kc3_kc85_slot_mod_name
+#define kc85_slot_mod_short_name	kc3_kc85_slot_mod_short_name
+#define kc85_slot_mod_size	kc3_kc85_slot_mod_size
+#define kc85_slot_occupied	kc3_kc85_slot_occupied
+#define mem_init	kc3_mem_init
+#define mem_layer_rd	kc3_mem_layer_rd
+#define mem_layer_wr	kc3_mem_layer_wr
+#define mem_map_ram	kc3_mem_map_ram
+#define mem_map_rom	kc3_mem_map_rom
+#define mem_map_rw	kc3_mem_map_rw
+#define mem_readptr	kc3_mem_readptr
+#define mem_snapshot_onload	kc3_mem_snapshot_onload
+#define mem_snapshot_onsave	kc3_mem_snapshot_onsave
+#define mem_unmap_all	kc3_mem_unmap_all
+#define mem_unmap_layer	kc3_mem_unmap_layer
+#define mem_write_range	kc3_mem_write_range
+#define z80_init	kc3_z80_init
+#define z80_opdone	kc3_z80_opdone
+#define z80_prefetch	kc3_z80_prefetch
+#define z80_reset	kc3_z80_reset
+#define z80_tick	kc3_z80_tick
+#define z80ctc_init	kc3_z80ctc_init
+#define z80ctc_reset	kc3_z80ctc_reset
+#define z80ctc_tick	kc3_z80ctc_tick
+#define z80pio_init	kc3_z80pio_init
+#define z80pio_reset	kc3_z80pio_reset
+#define z80pio_tick	kc3_z80pio_tick
+
+#endif

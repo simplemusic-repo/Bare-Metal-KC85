@@ -1,6 +1,6 @@
 # BM-KC85/4 kernel. Called by scripts/build-kernel.sh (CIRCLEHOME, KC_VERSION, SRC).
 VPATH	= $(SRC)
-OBJS	= main.o kernel.o storage.o logbuffer.o kccore.o menu.o keymap.o hdmimode.o scale.o
+OBJS	= main.o kernel.o storage.o logbuffer.o kccore.o kcmodel3.o kcmodel4.o menu.o keymap.o hdmimode.o scale.o
 
 LIBS	= $(CIRCLEHOME)/addon/fatfs/libfatfs.a \
 	  $(CIRCLEHOME)/addon/SDCard/libsdcard.a \
@@ -18,7 +18,7 @@ CPPFLAGS += -DKC_VERSION=\"$(KC_VERSION)\"
 CFLAGS	+= -DKC_VERSION=\"$(KC_VERSION)\"
 
 # the KC85/4 runs tick by tick: the fastest code here
-kccore.o: OPTIMIZE = -O3
+kcmodel3.o kcmodel4.o: OPTIMIZE = -O3
 
 scale.o: OPTIMIZE = -O3
 

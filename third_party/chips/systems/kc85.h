@@ -979,6 +979,12 @@ static uint64_t _kc85_tick(kc85_t* sys, uint64_t pins) {
                 sys->flip_flops &= ~(KC85_FLIPFLOP_BEEPER_1|KC85_FLIPFLOP_BEEPER_2);
             }
         #else
+            // ALTERED for BM-KC85/4: volume of the KC85/3, PIO-B bits 0..4, 0 is loudest
+            if (((pins ^ sys->pio_pins)>>Z80PIO_PIN_PB0) & 0x1F) {
+                float vol = ((~pins >> Z80PIO_PIN_PB0) & 0x1F) / 31.0f;
+                beeper_set_volume(&sys->beeper_1, vol);
+                beeper_set_volume(&sys->beeper_2, vol);
+            }
             // on KC85/2 and /3, PA4 is connected to CPU NMI pin
             if (pins & KC85_PIO_NMI) { pins &= ~Z80_NMI; }
             else                     { pins |= Z80_NMI; }

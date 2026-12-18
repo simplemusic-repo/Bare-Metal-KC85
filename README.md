@@ -2,10 +2,11 @@
 
 <p align="center"><a href="https://ko-fi.com/benticker"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="BM-KC85/4 auf Ko-fi unterstützen" height="32"></a></p>
 
-Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten im CAOS.
+Ein **KC85/4** oder **KC85/3** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten im CAOS.
 
 - **Raspberry Pi 3 (B, B+, A+), Zero 2 W, 4 und 400**, ein Image für alle
-- CAOS 4.2 und HC-BASIC, dazu die Module M012 (TEXOR), M026 (FORTH),
+- **Zwei Rechner:** KC85/4 mit CAOS 4.2 oder KC85/3 mit CAOS 3.1, umschaltbar unter F11, System
+- HC-BASIC, dazu die Module M012 (TEXOR), M026 (FORTH),
   M027 (Entwicklung), M022 (16 KB RAM) und M011 (64 KB RAM)
 - Programme `.KCC` und `.TAP` mit **F12** laden
 - Ton über Klinke, HDMI oder USB-Soundkarte (USB nur am Pi 4/400)
@@ -39,15 +40,16 @@ Wie am KC kommen Großbuchstaben ohne und Kleinbuchstaben mit Umschalt.
 
 ## ROMs
 
-Die ROMs des KC85/4 sind nicht dabei. Fehlen sie, zeigt der Pi ein Fenster, welche er
+Die ROMs sind nicht dabei. Fehlen sie, zeigt der Pi ein Fenster, welche er
 braucht. Sie kommen auf das Laufwerk `KC85` in den Ordner `rom`; der Dateiname ist egal,
 erkannt werden sie am Inhalt.
 
 | Datei | Größe | Inhalt |
 |---|---|---|
-| `caos42_c000.bin` | 4 KB | CAOS 4.2, Teil C (nötig) |
-| `caos42_e000.bin` | 8 KB | CAOS 4.2, Teil E (nötig) |
-| `basic_c000.bin` | 8 KB | HC-BASIC (nötig) |
+| `caos42_c000.bin` | 4 KB | KC85/4: CAOS 4.2, Teil C |
+| `caos42_e000.bin` | 8 KB | KC85/4: CAOS 4.2, Teil E |
+| `basic_c000.bin` | 8 KB | beide: HC-BASIC |
+| `caos31_e000.bin` | 8 KB | KC85/3: CAOS 3.1 |
 | `m012.bin`, `m026.bin`, `m027.bin` | je 8 KB | Module TEXOR, FORTH, Entwicklung |
 
 ## Bauen

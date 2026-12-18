@@ -1,72 +1,37 @@
 //
-// kccore.c
+// kccore.c -- chooses the model and keeps what both share: ROMs, modules
 //
 #include "kccore.h"
-#include <string.h>
+#include "kcmodel.h"
 
-#ifndef NDEBUG
-#define NDEBUG		// kc85.h has one plain assert()
-#endif
-#include <assert.h>
-
-#define CHIPS_IMPL
-#define CHIPS_KC85_TYPE_4
-#define CHIPS_ASSERT(c) ((void) 0)
-// Measured on a KC85/4 (robotrontechnik.de forum, thread 14613): 1.7734475 MHz,
-// but one clock in every line is stretched to 1/1.28978 us. That makes 113
-// clocks per line (15.64 kHz) and 1.7675816 MHz on average.
-#define KC85_FREQUENCY		1767582
-#define KC85_SCANLINE_TICKS	s_nLineTicks
-static unsigned s_nLineTicks = 113;
-
-#include "chips/chips_common.h"
-#include "chips/z80.h"
-#include "chips/z80ctc.h"
-#include "chips/z80pio.h"
-#include "beeper.h"
-#include "chips/kbd.h"
-#include "chips/mem.h"
-#include "chips/clk.h"
-#include "systems/kc85.h"
-
-static kc85_t s_KC;
-static chips_range_t s_Rom[KcRomCount];
-static bool s_bLine85_3;
-static unsigned s_nModule[2];
-static unsigned s_nSampleRate;
-static TKcAudio *s_pAudio;
+#define M3	(1 << KcModel3)
+#define M4	(1 << KcModel4)
 
 static const TKcRomInfo s_RomInfo[KcRomCount] =
 {
-	{ "caos42_c000.bin", 0x1000, 0x57D9AB02, true },
-	{ "caos42_e000.bin", 0x2000, 0xEE273933, true },
-	{ "basic_c000.bin",  0x2000, 0xDFE34B08, true },
-	{ "m012.bin",	     0x2000, 0x02263B40, false },
-	{ "m026.bin",	     0x2000, 0x501DFA5F, false },
-	{ "m027.bin",	     0x2000, 0x16A61A21, false },
+	{ "caos42_c000.bin", 0x1000, 0x57D9AB02, M4 },
+	{ "caos42_e000.bin", 0x2000, 0xEE273933, M4 },
+	{ "basic_c000.bin",  0x2000, 0xDFE34B08, M3 | M4 },
+	{ "caos31_e000.bin", 0x2000, 0x639E4864, M3 },
+	{ "m012.bin",	     0x2000, 0x02263B40, 0 },
+	{ "m026.bin",	     0x2000, 0x501DFA5F, 0 },
+	{ "m027.bin",	     0x2000, 0x16A61A21, 0 },
 };
 
-static const struct
+static const struct { const char *pName; int nRom; } s_Modules[KcModCount] =
 {
-	const char *pName;
-	kc85_module_type_t Type;
-	int nRom;
-}
-s_Modules[KcModCount] =
-{
-	{ "leer",			KC85_MODULE_NONE,		-1 },
-	{ "M022  16 KB RAM",		KC85_MODULE_M022_16KBYTE,	-1 },
-	{ "M011  64 KB RAM",		KC85_MODULE_M011_64KBYE,	-1 },
-	{ "M026  FORTH",		KC85_MODULE_M026_FORTH,		KcRomM026 },
-	{ "M027  Entwicklung (EDAS)",	KC85_MODULE_M027_DEVELOPMENT,	KcRomM027 },
-	{ "M012  TEXOR",		KC85_MODULE_M012_TEXOR,		KcRomM012 },
+	{ "leer", -1 },
+	{ "M022  16 KB RAM", -1 },
+	{ "M011  64 KB RAM", -1 },
+	{ "M026  FORTH", KcRomM026 },
+	{ "M027  Entwicklung (EDAS)", KcRomM027 },
+	{ "M012  TEXOR", KcRomM012 },
 };
 
-static void Audio (const float *pSamples, int nSamples, void *pUser)
-{
-	(void) pUser;
-	if (s_pAudio) s_pAudio (pSamples, nSamples);
-}
+static TKcSetup s_Setup;
+static unsigned s_nModel = KcModel4, s_nNextModel = KcModel4;
+static const TKcModel *s_p = &KcModel85_4;
+static bool s_bLine85_3;
 
 const TKcRomInfo *KcRomInfo (unsigned nRom)
 {
@@ -89,107 +54,63 @@ int KcFindRom (const void *pData, size_t nSize)
 void KcSetRom (unsigned nRom, const void *pData, size_t nSize)
 {
 	if (nRom >= KcRomCount || nSize != s_RomInfo[nRom].nSize) return;
-	s_Rom[nRom].ptr = (void *) pData;
-	s_Rom[nRom].size = nSize;
+	s_Setup.pRom[nRom] = pData;
+	s_Setup.nRomSize[nRom] = (unsigned) nSize;
 }
 
-static void PowerOn (void)
+bool KcModelAvailable (unsigned nModel)
 {
-	kc85_desc_t Desc;
-	memset (&Desc, 0, sizeof Desc);
-	Desc.audio.callback.func = Audio;
-	Desc.audio.num_samples = 64;
-	Desc.audio.sample_rate = (int) s_nSampleRate;
-	Desc.audio.volume = 0.4f;
-	Desc.roms.caos42c = s_Rom[KcRomCaosC];
-	Desc.roms.caos42e = s_Rom[KcRomCaosE];
-	Desc.roms.kcbasic = s_Rom[KcRomBasic];
-	kc85_init (&s_KC, &Desc);
+	if (nModel >= KcModelCount) return false;
+	for (unsigned r = 0; r < KcRomCount; r++)
+		if ((s_RomInfo[r].nModels >> nModel & 1) && !s_Setup.pRom[r]) return false;
+	return true;
+}
 
-	for (unsigned i = 0; i < 2; i++)
-	{
-		unsigned m = s_nModule[i];
-		uint8_t nAddr = i ? 0x0C : 0x08;
-		if (m == KcModNone || !KcModuleAvailable (m)) continue;
-		if (s_Modules[m].nRom < 0) kc85_insert_ram_module (&s_KC, nAddr, s_Modules[m].Type);
-		else kc85_insert_rom_module (&s_KC, nAddr, s_Modules[m].Type, s_Rom[s_Modules[m].nRom]);
-	}
+void KcSetModel (unsigned nModel)	{ if (nModel < KcModelCount) s_nNextModel = nModel; }
+unsigned KcModel (void)			{ return s_nModel; }
+
+void KcReset (void)
+{
+	if (KcModelAvailable (s_nNextModel)) s_nModel = s_nNextModel;
+	s_p = s_nModel == KcModel3 ? &KcModel85_3 : &KcModel85_4;
+	s_p->pPowerOn (&s_Setup);
 }
 
 bool KcInit (unsigned nSampleRate, TKcAudio *pAudio)
 {
-	if (!s_Rom[KcRomCaosC].ptr || !s_Rom[KcRomCaosE].ptr || !s_Rom[KcRomBasic].ptr) return false;
-	s_nSampleRate = nSampleRate;
-	s_pAudio = pAudio;
-	PowerOn ();
+	s_Setup.nSampleRate = nSampleRate;
+	s_Setup.pAudio = pAudio;
+	if (!KcModelAvailable (s_nNextModel)) return false;
+	KcReset ();
 	return true;
 }
 
 void KcSetSampleRate (unsigned nSampleRate)
 {
-	s_nSampleRate = nSampleRate;
-	s_KC.beeper_1.period = s_KC.beeper_2.period = KC85_FREQUENCY * BEEPER_FIXEDPOINT_SCALE / nSampleRate;
+	s_Setup.nSampleRate = nSampleRate;
+	s_p->pSetSampleRate (nSampleRate);
 }
 
-void KcReset (void)		{ PowerOn (); }
-
-void KcSetLine85_3 (bool bOn)
-{
-	s_bLine85_3 = bOn;
-}
-
-unsigned KcFrameUs (void)
-{
-	return (unsigned) ((uint64_t) (s_bLine85_3 ? 112 : 113) * KC85_NUM_SCANLINES * 1000000 / KC85_FREQUENCY);
-}
-
-// Ends exactly after the last visible line. The picture is then always one
-// whole frame, not the parts of two with a seam that wanders.
-void KcRunFrame (void)
-{
-	if (s_KC.video.h_tick == 0) s_nLineTicks = s_bLine85_3 ? 112 : 113;	// only between lines
-	unsigned nLines = (KC85_DISPLAY_HEIGHT + KC85_NUM_SCANLINES - s_KC.video.v_count) % KC85_NUM_SCANLINES;
-	if (nLines == 0) nLines = KC85_NUM_SCANLINES;
-	uint64_t pins = s_KC.pins;
-	for (unsigned n = nLines * s_nLineTicks - s_KC.video.h_tick; n > 0; n--) pins = _kc85_tick (&s_KC, pins);
-	s_KC.pins = pins;
-	kbd_update (&s_KC.kbd, KcFrameUs ());
-	_kc85_handle_keyboard (&s_KC);
-}
-
-const uint8_t *KcPicture (void)	{ return s_KC.fb; }
-uint8_t KcPeek (uint16_t nAddr)	{ return mem_rd (&s_KC.mem, nAddr); }
-
-const uint32_t *KcPalette (void)
-{
-	return (const uint32_t *) kc85_display_info (&s_KC).palette.ptr;
-}
+void KcSetLine85_3 (bool bOn)	{ s_bLine85_3 = bOn; }
+unsigned KcFrameUs (void)	{ return s_p->pFrameUs (s_bLine85_3); }
+void KcRunFrame (void)		{ s_p->pRunFrame (s_bLine85_3); }
+const uint8_t *KcPicture (void)	{ return s_p->pPicture (); }
+const uint32_t *KcPalette (void) { return s_p->pPalette (); }
+uint8_t KcPeek (uint16_t nAddr)	{ return s_p->pPeek (nAddr); }
 
 void KcKey (uint8_t nCode, bool bDown)
 {
-	if (nCode == 0) return;
-	if (bDown) kc85_key_down (&s_KC, nCode);
-	else kc85_key_up (&s_KC, nCode);
+	if (nCode) s_p->pKey (nCode, bDown);
 }
 
 int KcLoad (const void *pData, size_t nSize, bool bStart, bool *pbStarted)
 {
-	chips_range_t Data = { (void *) pData, nSize };
-	bool bTap = kc85_is_valid_kctap (Data);
-	*pbStarted = false;
-	if (!bTap && !kc85_is_valid_kcc (Data)) return KcLoadUnknown;
-
-	const uint8_t *h = (const uint8_t *) pData + (bTap ? 17 : 0);	// KCC header
-	unsigned nEnd = h[19] | h[20] << 8;
-	if (nEnd > 0xFF00) return KcLoadBadAddress;	// the TAP loader works in blocks and would wrap
-	if (!kc85_quickload (&s_KC, Data, bStart)) return KcLoadUnknown;
-	*pbStarted = bStart && h[16] > 2;
-	return KcLoadOK;
+	return s_p->pLoad (pData, nSize, bStart, pbStarted);
 }
 
 bool KcModuleAvailable (unsigned nModule)
 {
-	return nModule < KcModCount && (s_Modules[nModule].nRom < 0 || s_Rom[s_Modules[nModule].nRom].ptr);
+	return nModule < KcModCount && (s_Modules[nModule].nRom < 0 || s_Setup.pRom[s_Modules[nModule].nRom]);
 }
 
 const char *KcModuleName (unsigned nModule)
@@ -199,5 +120,5 @@ const char *KcModuleName (unsigned nModule)
 
 void KcSetModule (unsigned nSlot, unsigned nModule)
 {
-	if (nSlot < 2 && nModule < KcModCount) s_nModule[nSlot] = nModule;
+	if (nSlot < 2 && nModule < KcModCount) s_Setup.nModule[nSlot] = nModule;
 }

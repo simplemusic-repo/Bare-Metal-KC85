@@ -15,7 +15,7 @@ static int s_nBad;
 static long s_nSamples, s_nCross;
 static float s_fMax;
 static const char *s_pOut = ".";
-static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0, 0, 0 };
+static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0, 0, 0, 0 };
 
 static void Check (const char *pWhat, int bOK)
 {
@@ -174,6 +174,37 @@ int main (int argc, char **argv)
 	static uint8_t Big[70000]; memcpy (Big, Kcc, 256);
 	Check ("Endadresse FFFF wird abgelehnt", KcLoad (Big, 66000, true, &bStarted) == KcLoadBadAddress);
 
+	// KC85/3: CAOS 3.1, BASIC, sound, programs, and back again
+	KcSetModel (KcModel3);
+	Check ("KC85/3 erst nach Reset", KcModel () == KcModel4);
+	KcReset (); Check ("KC85/3 eingeschaltet", KcModel () == KcModel3);
+	{
+		int n3 = 0;
+		while (n3 < 500 && !OnScreen ("MODIFY")) { Run (1); n3++; }
+		printf ("CAOS 3.1 nach %d Bildern\n", n3);
+		Check ("CAOS 3.1 erscheint", OnScreen ("CAOS 3.1"));
+		Run (60); Shot ("k1_caos31", KcPicture ());
+		Type ("BASIC\n"); Run (100); Type ("\n"); Run (250);
+		Check ("KC85/3 BASIC", OnScreen ("BYTES FREE"));
+		s_fMax = 0; s_nCross = 0; Type ("SOUND 34,1,34,1,20,0\n"); Run (20);
+		printf ("KC85/3 Ton max %.3f\n", s_fMax);
+		Check ("KC85/3 Ton", s_fMax > 0.02f && s_nCross > 100);
+		float fLoud = s_fMax;
+		Type ("SOUND 34,1,34,1,3,0\n"); s_fMax = 0; Run (20); printf ("KC85/3 leiser %.3f\n", s_fMax);
+		Check ("KC85/3 Lautstaerke", s_fMax > 0.005f && s_fMax < fLoud / 3);
+		Shot ("k2_basic", KcPicture ());
+		KcReset (); Run (330);
+		Kcc[19] = 0x80; Kcc[20] = 0x02;
+		Check ("KC85/3 KCC laden", KcLoad (Kcc, 256, true, &bStarted) == KcLoadOK && bStarted);
+		Run (60); Check ("KC85/3 KCC laeuft", OnScreen ("QQQQQQQQ"));
+		Check ("KC85/3 Bildtakt", KcFrameUs () > 19900 && KcFrameUs () < 19990);
+		KcSetModule (1, KcModM027); KcReset (); Run (330);
+		Type ("SWITCH 02 00\nSWITCH 0C C1\nMENU\n"); Run (330); Shot ("k3_edas", KcPicture ());
+		Check ("KC85/3 mit M027", OnScreen ("EDAS"));
+		KcSetModule (1, 0); KcSetModel (KcModel4); KcReset (); Run (nBoot + 50);
+		Check ("zurueck zum KC85/4", KcModel () == KcModel4 && OnScreen ("CAOS 4.2"));
+	}
+
 	// modules
 	KcSetModule (0, KcModM022); KcSetModule (1, KcModM027); KcReset (); Run (nBoot + 50);
 	Type ("MODUL\n"); Run (60); Shot ("2_modul", KcPicture ());
@@ -189,7 +220,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.07"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.08"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
@@ -200,6 +231,14 @@ int main (int argc, char **argv)
 	Check ("Reiter RESET", s_nReset == 1 && !MenuIsOpen ()); Run (nBoot + 50);
 
 	MenuKey (MenuKeyF11); MenuDraw (s_Buf, KcPicture ()); MenuShot ("m2_system");
+	MenuKey (MenuKeyEnter); MenuKey (MenuKeyRight);
+	Check ("Rechner gewaehlt, laeuft noch nicht", s_Set.nModel == KcModel3 && KcModel () == KcModel4);
+	MenuDraw (s_Buf, KcPicture ()); MenuShot ("k4_menue");
+	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter);
+	Check ("RESET schaltet um", KcModel () == KcModel3 && !MenuIsOpen ());
+	Run (150); MenuKey (MenuKeyF11); MenuKey (MenuKeyEnter); MenuKey (MenuKeyLeft); MenuKey (MenuKeyEsc);
+	MenuDraw (s_Buf, KcPicture ()); MenuShot ("k5_menue");
+	KcReset (); Run (nBoot + 50); Check ("und zurueck", KcModel () == KcModel4);
 	MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyDown); MenuKey (MenuKeyRight); MenuKey (MenuKeyRight);
 	Check ("Modul gewaehlt", s_Set.nModule[1] == KcModM011 && s_Set.nModule[0] == 0);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m3_module");

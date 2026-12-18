@@ -6,7 +6,7 @@ Diese kleine Partition startet nur den Raspberry Pi.
 Beim ersten Start legt der Pi auf dem Rest der Karte die Datenpartition KC85
 (exFAT) an, so gross wie die Karte es erlaubt:
 
-  rom         ROMs: CAOS 4.2 und BASIC (noetig), M012, M026, M027
+  rom         ROMs: CAOS 4.2 oder 3.1, BASIC, dazu M012, M026, M027
   programme   Programme fuer den KC85/4 (.KCC, .TAP), auch in Unterordnern
   sys         Einstellungen (kc85.ini)
 
