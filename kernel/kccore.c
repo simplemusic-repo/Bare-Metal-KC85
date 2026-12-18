@@ -103,6 +103,16 @@ void KcKey (uint8_t nCode, bool bDown)
 	if (nCode) s_p->pKey (nCode, bDown);
 }
 
+bool KcIsFor85_4 (const void *pData, size_t nSize)
+{
+	// OUT (84h),A and OUT (86h),A; one or two may be data by chance
+	const uint8_t *p = (const uint8_t *) pData;
+	unsigned n = 0;
+	for (size_t i = 128; i + 1 < nSize; i++)
+		if (p[i] == 0xD3 && (p[i + 1] == 0x84 || p[i + 1] == 0x86)) n++;
+	return n >= 3;
+}
+
 int KcLoad (const void *pData, size_t nSize, bool bStart, bool *pbStarted)
 {
 	return s_p->pLoad (pData, nSize, bStart, pbStarted);

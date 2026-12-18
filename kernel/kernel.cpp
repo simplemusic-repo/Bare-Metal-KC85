@@ -811,6 +811,18 @@ bool CKernel::LoadProgram (const char *pPath, char *pText, unsigned nTextSize)
 	int nSize = StorageLoad (Path, Buffer, 128 * 1024);
 	bool bStarted = false;
 	int nResult = KcLoadUnknown;
+
+	// a KC85/4 program shows only garbage on the KC85/3; Enter again starts it anyway
+	static CString Warned;
+	if (   nSize > 0 && s_pThis->m_Settings.nModel == KcModel3 && KcIsFor85_4 (Buffer, nSize)
+	    && strcmp (Warned, pPath) != 0)
+	{
+		Warned = pPath;
+		strncpy (pText, "F}r KC85/4: F11, System. Enter: trotzdem", nTextSize - 1);
+		pText[nTextSize - 1] = 0;
+		return false;
+	}
+	Warned = "";
 	if (nSize >= 0)
 	{
 		// a program that starts by itself gets a freshly switched-on KC;

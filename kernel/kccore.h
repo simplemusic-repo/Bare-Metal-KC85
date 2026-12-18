@@ -55,6 +55,8 @@ const uint32_t *KcPalette (void);	// 36 entries, 0xAABBGGRR
 void KcKey (uint8_t nCode, bool bDown);
 
 // .KCC / .TAP; the buffer must have 4 KB of zeros after nSize
+// A guess: the program uses the picture memory switch only the KC85/4 has
+bool KcIsFor85_4 (const void *pData, size_t nSize);
 int KcLoad (const void *pData, size_t nSize, bool bStart, bool *pbStarted);
 
 // slot 0 = module shaft 08, 1 = 0C. Takes effect with the next KcReset().

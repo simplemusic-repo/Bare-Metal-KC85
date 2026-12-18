@@ -205,6 +205,17 @@ int main (int argc, char **argv)
 		Check ("zurueck zum KC85/4", KcModel () == KcModel4 && OnScreen ("CAOS 4.2"));
 	}
 
+	// programs for the KC85/4 are recognized
+	{
+		uint8_t P[300] = { 0 };
+		for (int i = 0; i < 3; i++)
+		{
+			Check ("zu wenig Hinweise auf KC85/4", !KcIsFor85_4 (P, sizeof P));
+			P[150 + i * 10] = 0xD3; P[151 + i * 10] = i == 1 ? 0x86 : 0x84;
+		}
+		Check ("Programm fuer KC85/4 erkannt", KcIsFor85_4 (P, sizeof P) && !KcIsFor85_4 (P, 0) && !KcIsFor85_4 (Kcc, 256));
+	}
+
 	// modules
 	KcSetModule (0, KcModM022); KcSetModule (1, KcModM027); KcReset (); Run (nBoot + 50);
 	Type ("MODUL\n"); Run (60); Shot ("2_modul", KcPicture ());
@@ -220,7 +231,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.08"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.09"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
