@@ -199,7 +199,7 @@ int main (int argc, char **argv)
 		Run (60); Check ("KC85/3 KCC laeuft", OnScreen ("QQQQQQQQ"));
 		Check ("KC85/3 Bildtakt", KcFrameUs () > 19900 && KcFrameUs () < 19990);
 		KcSetModule (1, KcModM027); KcReset (); Run (330);
-		Type ("SWITCH 02 00\nSWITCH 0C C1\nMENU\n"); Run (330); Shot ("k3_edas", KcPicture ());
+		Type ("SWITCH 02 00\n"); Run (40); Type ("SWITCH 0C C1\n"); Run (40); Type ("MENU\n"); Run (400); Shot ("k3_edas", KcPicture ());
 		Check ("KC85/3 mit M027", OnScreen ("EDAS"));
 		KcSetModule (1, 0); KcSetModel (KcModel4); KcReset (); Run (nBoot + 50);
 		Check ("zurueck zum KC85/4", KcModel () == KcModel4 && OnScreen ("CAOS 4.2"));
