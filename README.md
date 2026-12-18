@@ -4,6 +4,13 @@
 
 Ein **KC85/4** oder **KC85/3** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten im CAOS.
 
+<table align="center">
+<tr><td align="center"><img src="docs/bilder/menue.png" alt="Einstellungen mit F11" width="400"><br>Einstellungen mit F11</td><td align="center"><img src="docs/bilder/digger.png" alt="Digger auf dem KC85/4" width="400"><br>Digger auf dem KC85/4</td></tr>
+<tr><td align="center"><img src="docs/bilder/pengo.png" alt="Pengo auf dem KC85/3" width="400"><br>Pengo auf dem KC85/3</td><td align="center"><img src="docs/bilder/cave.png" alt="Cave auf dem KC85/3" width="400"><br>Cave auf dem KC85/3</td></tr>
+</table>
+
+<p align="center"><sub>Aufnahmen aus dem Emulator. Die Spiele sind nicht dabei.</sub></p>
+
 - **Raspberry Pi 3 (B, B+, A+), Zero 2 W, 4 und 400**, ein Image für alle
 - **Zwei Rechner:** KC85/4 mit CAOS 4.2 oder KC85/3 mit CAOS 3.1, umschaltbar unter F11, System
 - HC-BASIC, dazu die Module M012 (TEXOR), M026 (FORTH),
