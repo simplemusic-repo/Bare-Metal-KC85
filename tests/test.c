@@ -231,7 +231,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.09"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.1"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
