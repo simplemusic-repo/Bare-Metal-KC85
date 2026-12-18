@@ -275,8 +275,13 @@ extern "C" {
 #endif
 
 #if defined(CHIPS_KC85_TYPE_4)
+// ALTERED for BM-KC85/4: both values may be set from outside (see kernel/kccore.c)
+#ifndef KC85_FREQUENCY
 #define KC85_FREQUENCY (1770000)
+#endif
+#ifndef KC85_SCANLINE_TICKS
 #define KC85_SCANLINE_TICKS (113)
+#endif
 #else
 #define KC85_FREQUENCY (1750000)
 #define KC85_SCANLINE_TICKS (112)

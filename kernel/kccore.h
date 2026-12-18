@@ -16,7 +16,6 @@ extern "C" {
 #define KC_WIDTH	320
 #define KC_HEIGHT	256
 #define KC_FB_PITCH	512		// bytes per line of KcPicture()
-#define KC_FRAME_US	19918		// 312 lines of 113 ticks at 1.77 MHz
 
 enum { KcRomCaosC, KcRomCaosE, KcRomBasic, KcRomM012, KcRomM026, KcRomM027, KcRomCount };
 enum { KcModNone, KcModM022, KcModM011, KcModM026, KcModM027, KcModM012, KcModCount };
@@ -40,7 +39,11 @@ void KcSetRom (unsigned nRom, const void *pData, size_t nSize);
 bool KcInit (unsigned nSampleRate, TKcAudio *pAudio);
 void KcSetSampleRate (unsigned nSampleRate);	// also while it runs
 void KcReset (void);			// power off and on
-void KcRunFrame (void);
+// A line of the KC85/4 has 113 ticks, one of the KC85/3 112. Programs that use
+// the blink circuit within the picture (Digger) look very different with them.
+void KcSetLine85_3 (bool bOn);		// takes effect with the next frame
+unsigned KcFrameUs (void);		// 1/1000000 s per frame
+void KcRunFrame (void);			// up to the end of the visible picture
 
 const uint8_t *KcPicture (void);	// palette index per pixel
 const uint32_t *KcPalette (void);	// 36 entries, 0xAABBGGRR

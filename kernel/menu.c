@@ -239,7 +239,7 @@ static unsigned Rows (void)
 	{
 	case AreaSystem:  return 1;
 	case AreaModules: return 2;
-	case AreaPicture: return 4;
+	case AreaPicture: return 5;
 	case AreaSound:	  return 2;
 	default:	  return 0;
 	}
@@ -270,6 +270,11 @@ static void ChangeValue (int nStep)
 		if (s_nRow == 0) s_pSet->nResolution = (s_pSet->nResolution + HdmiCount () + nStep) % HdmiCount ();
 		else if (s_nRow == 1) { if (s_pSet->nResolution != HDMI_AUTO) s_pSet->n60Hz ^= 1; }
 		else if (s_nRow == 2) s_pSet->nShape = (s_pSet->nShape + ShapeCount + nStep) % ShapeCount;
+		else if (s_nRow == 4)
+		{
+			s_pSet->nLine85_3 ^= 1;
+			KcSetLine85_3 (s_pSet->nLine85_3);
+		}
 		else s_pSet->nScanlines = (s_pSet->nScanlines + MenuScanCount + nStep) % MenuScanCount;
 		if (s_pSet->nResolution == HDMI_AUTO) s_pSet->n60Hz = 0;
 	}
@@ -339,6 +344,7 @@ static void KeySettings (unsigned nKey)
 			break;
 		case ActDefaults:
 			MenuDefaults (s_pSet);
+			KcSetLine85_3 (s_pSet->nLine85_3);
 			ApplyModules ();
 			Copy (s_Text, "Grundeinstellung geladen, noch nicht gespeichert.", sizeof s_Text);
 			break;
@@ -452,14 +458,15 @@ static void DrawSettings (void)
 		Option (1, "Bildrate", s_pSet->nResolution == HDMI_AUTO ? "wie Monitor" : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
 		Option (2, "Monitorform", Shape[s_pSet->nShape % ShapeCount]);
 		Option (3, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
-		Info (5, "L{uft gerade", MenuInfoMonitor);
-		Note (7, "Der KC85/4 macht 50 Bilder pro Sekunde.", SOFT);
+		Option (4, "Bildtakt", s_pSet->nLine85_3 ? "wie KC85/3" : "KC85/4");
+		Info (6, "L{uft gerade", MenuInfoMonitor);
 		Note (8, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
+		Note (9, "Bildtakt: Streifen in Digger u. a.", SOFT);
 		if (s_pSet->nResolution != s_nStartResolution || s_pSet->n60Hz != s_nStart60Hz)
 		{
-			Note (10, "Speichern, dann Neustart. Danach das", ACCENT);
-			Note (11, "neue Bild mit Enter best{tigen, sonst", ACCENT);
-			Note (12, "kommt das alte von selbst zur}ck.", ACCENT);
+			Note (11, "Speichern, dann Neustart. Danach das", ACCENT);
+			Note (12, "neue Bild mit Enter best{tigen, sonst", ACCENT);
+			Note (13, "kommt das alte von selbst zur}ck.", ACCENT);
 		}
 		break;
 	case AreaSound:

@@ -11,6 +11,8 @@ Ein **KC85/4** auf dem Raspberry Pi – ohne Linux, direkt nach dem Einschalten 
 - Ton über Klinke, HDMI oder USB-Soundkarte (USB nur am Pi 4/400)
 - Auflösung und 50/60 Hz im Menü wählbar; ein neues Bild muss bestätigt werden, sonst
   kommt das alte von selbst zurück. Bei 50 Hz laufen Bewegungen glatt
+- Bildtakt wie KC85/4 (113 Takte pro Zeile) oder KC85/3 (112), sichtbar zum Beispiel an den
+  Diamanten in Digger
 - Datenpartition `KC85` (exFAT): der Pi legt sie beim ersten Start über die ganze Karte an
 
 ## Bedienung

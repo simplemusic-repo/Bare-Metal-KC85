@@ -425,6 +425,8 @@ void CKernel::LoadSettings (void)
 				m_Settings.nScanlines = FindName (pValue, s_ScanNames, MenuScanCount, MenuScanOff);
 			else if (strcmp (p, "monitorform") == 0)
 				m_Settings.nShape = FindName (pValue, s_ShapeNames, ShapeCount, ShapeAuto);
+			else if (strcmp (p, "bildtakt") == 0)
+				m_Settings.nLine85_3 = strcmp (pValue, "kc85/3") == 0;
 			else if (strcmp (p, "lautstaerke") == 0)
 			{
 				unsigned n = (unsigned) strtoul (pValue, nullptr, 10);
@@ -432,6 +434,7 @@ void CKernel::LoadSettings (void)
 			}
 		}
 	}
+	KcSetLine85_3 (m_Settings.nLine85_3);
 	for (unsigned i = 0; i < 2; i++)
 	{
 		if (!KcModuleAvailable (m_Settings.nModule[i])) m_Settings.nModule[i] = KcModNone;
@@ -443,9 +446,10 @@ bool CKernel::SaveSettings (void)
 {
 	const TSettings &S = s_pThis->m_Settings;
 	CString Text;
-	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\n",
+	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\nbildtakt=%s\r\n",
 		     s_ModuleNames[S.nModule[0]], s_ModuleNames[S.nModule[1]], s_SoundNames[S.nSound],
-		     S.nVolume, s_ScanNames[S.nScanlines], s_ShapeNames[S.nShape]);
+		     S.nVolume, s_ScanNames[S.nScanlines], s_ShapeNames[S.nShape],
+		     S.nLine85_3 ? "kc85/3" : "kc85/4");
 	bool bOK = StorageSave (SETTINGS_FILE, (const char *) Text, Text.GetLength ());
 	// a new HDMI mode is written as "to be tried"; the running one stays in m_Hdmi
 	static bool s_bPending = false;
@@ -862,7 +866,7 @@ void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
 	case MenuInfoBoard:	  Text = CMachineInfo::Get ()->GetMachineName (); break;
 	case MenuInfoClock:	  Text.Format ("%u MHz", t->m_CPUThrottle.GetClockRate () / 1000000); break;
 	case MenuInfoTemperature: Text.Format ("%u Grad", t->m_CPUThrottle.GetTemperature ()); break;
-	case MenuInfoLoad:	  Text.Format ("%u%% (ein Kern)", t->m_nFrameTicks * 100 / KC_FRAME_US); break;
+	case MenuInfoLoad:	  Text.Format ("%u%% (ein Kern)", t->m_nFrameTicks * 100 / KcFrameUs ()); break;
 	case MenuInfoUSBSound:
 		if (t->m_bUSBSound && t->m_pSound) Text.Format ("spielt, %u Hz", t->m_nSampleRate);
 		else if (HasUSBSound ()) Text = t->m_bUSBFailed ? "geht leider nicht" : "gefunden";
@@ -978,7 +982,7 @@ void CKernel::Run (void)
 				int nTrim = nError * 2;		// in 1/1000000
 				if (nTrim > 5000) nTrim = 5000;
 				if (nTrim < -5000) nTrim = -5000;
-				KcSetSampleRate ((unsigned) ((u64) m_nSampleRate * m_nRefreshUs / KC_FRAME_US
+				KcSetSampleRate ((unsigned) ((u64) m_nSampleRate * m_nRefreshUs / KcFrameUs ()
 							     * (unsigned) (1000000 - nTrim) / 1000000));
 				nNow = CTimer::GetClockTicks64 ();
 				while (nNow < nLast + 17000) nNow = CTimer::GetClockTicks64 ();	// never too fast
@@ -1000,7 +1004,7 @@ void CKernel::Run (void)
 		int nAdjust = nError / 16;
 		if (nAdjust > 200) nAdjust = 200;
 		if (nAdjust < -200) nAdjust = -200;
-		nNext += KC_FRAME_US + nAdjust;
+		nNext += KcFrameUs () + nAdjust;
 		nNow = CTimer::GetClockTicks64 ();
 		if (nNow > nNext + 100000) { nNext = nNow; nLate++; }	// was busy (loading, menu): no catching up
 		while (CTimer::GetClockTicks64 () < nNext) asm volatile ("yield");

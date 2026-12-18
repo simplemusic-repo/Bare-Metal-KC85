@@ -39,6 +39,7 @@ typedef struct
 	unsigned nScanlines;		// MenuScan...
 	unsigned nResolution, n60Hz;	// hdmimode.h
 	unsigned nShape;		// scale.h
+	unsigned nLine85_3;		// KcSetLine85_3()
 }
 TSettings;
 

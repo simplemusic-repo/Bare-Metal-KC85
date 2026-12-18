@@ -15,7 +15,7 @@ static int s_nBad;
 static long s_nSamples, s_nCross;
 static float s_fMax;
 static const char *s_pOut = ".";
-static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0, 0 };
+static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0, 0, 0 };
 
 static void Check (const char *pWhat, int bOK)
 {
@@ -136,13 +136,23 @@ int main (int argc, char **argv)
 	printf ("Ton: max %.3f, %ld Nulldurchgaenge\n", s_fMax, s_nCross);
 	Check ("SOUND macht Ton", s_fMax > 0.02f && s_nCross > 100);
 	s_nSamples = 0; Run (500);
-	double fRate = s_nSamples / (500 * KC_FRAME_US / 1e6);
+	double fRate = s_nSamples / (500 * KcFrameUs () / 1e6);
 	printf ("Abtastrate %.0f\n", fRate);
 	Check ("Abtastrate stimmt auf 1 %", fabs (fRate - 48000) < 480);
 
 	KcSetSampleRate (44100); s_nSamples = 0; Run (500);
-	fRate = s_nSamples / (500 * KC_FRAME_US / 1e6);
+	fRate = s_nSamples / (500 * KcFrameUs () / 1e6);
 	Check ("Abtastrate 44100", fabs (fRate - 44100) < 441); KcSetSampleRate (48000);
+
+	// line length of the KC85/4 and the KC85/3
+	{
+		Check ("Bildtakt KC85/4: 50,1 Hz", KcFrameUs () > 19900 && KcFrameUs () < 19990);
+		KcSetLine85_3 (true); Run (3);
+		Check ("Bildtakt wie KC85/3: 50,6 Hz", KcFrameUs () > 19720 && KcFrameUs () < 19820);
+		s_nSamples = 0; Run (500);
+		Check ("Abtastrate auch mit KC85/3-Takt", fabs (s_nSamples / (500 * KcFrameUs () / 1e6) - 48000) < 480);
+		KcSetLine85_3 (false); Run (3);
+	}
 
 	// KCC and TAP: LD A,'K' / CALL F003 (24h) ... writes a character and returns
 	uint8_t Kcc[128 + 128 + 4096] = { 0 }, Tap[17 + 128 + 129 + 4096] = { 0 };
@@ -179,7 +189,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.06"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.07"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);

@@ -12,6 +12,13 @@
 #define CHIPS_IMPL
 #define CHIPS_KC85_TYPE_4
 #define CHIPS_ASSERT(c) ((void) 0)
+// Measured on a KC85/4 (robotrontechnik.de forum, thread 14613): 1.7734475 MHz,
+// but one clock in every line is stretched to 1/1.28978 us. That makes 113
+// clocks per line (15.64 kHz) and 1.7675816 MHz on average.
+#define KC85_FREQUENCY		1767582
+#define KC85_SCANLINE_TICKS	s_nLineTicks
+static unsigned s_nLineTicks = 113;
+
 #include "chips/chips_common.h"
 #include "chips/z80.h"
 #include "chips/z80ctc.h"
@@ -24,6 +31,7 @@
 
 static kc85_t s_KC;
 static chips_range_t s_Rom[KcRomCount];
+static bool s_bLine85_3;
 static unsigned s_nModule[2];
 static unsigned s_nSampleRate;
 static TKcAudio *s_pAudio;
@@ -124,7 +132,31 @@ void KcSetSampleRate (unsigned nSampleRate)
 }
 
 void KcReset (void)		{ PowerOn (); }
-void KcRunFrame (void)		{ kc85_exec (&s_KC, KC_FRAME_US); }
+
+void KcSetLine85_3 (bool bOn)
+{
+	s_bLine85_3 = bOn;
+}
+
+unsigned KcFrameUs (void)
+{
+	return (unsigned) ((uint64_t) (s_bLine85_3 ? 112 : 113) * KC85_NUM_SCANLINES * 1000000 / KC85_FREQUENCY);
+}
+
+// Ends exactly after the last visible line. The picture is then always one
+// whole frame, not the parts of two with a seam that wanders.
+void KcRunFrame (void)
+{
+	if (s_KC.video.h_tick == 0) s_nLineTicks = s_bLine85_3 ? 112 : 113;	// only between lines
+	unsigned nLines = (KC85_DISPLAY_HEIGHT + KC85_NUM_SCANLINES - s_KC.video.v_count) % KC85_NUM_SCANLINES;
+	if (nLines == 0) nLines = KC85_NUM_SCANLINES;
+	uint64_t pins = s_KC.pins;
+	for (unsigned n = nLines * s_nLineTicks - s_KC.video.h_tick; n > 0; n--) pins = _kc85_tick (&s_KC, pins);
+	s_KC.pins = pins;
+	kbd_update (&s_KC.kbd, KcFrameUs ());
+	_kc85_handle_keyboard (&s_KC);
+}
+
 const uint8_t *KcPicture (void)	{ return s_KC.fb; }
 uint8_t KcPeek (uint16_t nAddr)	{ return mem_rd (&s_KC.mem, nAddr); }
 
