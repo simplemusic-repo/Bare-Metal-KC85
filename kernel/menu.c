@@ -4,6 +4,7 @@
 #include "menu.h"
 #include "kccore.h"
 #include "hdmimode.h"
+#include "scale.h"
 #include <string.h>
 
 // palette of the KC85/4: 0..15 foreground, 16..23 background
@@ -238,7 +239,7 @@ static unsigned Rows (void)
 	{
 	case AreaSystem:  return 1;
 	case AreaModules: return 2;
-	case AreaPicture: return 3;
+	case AreaPicture: return 4;
 	case AreaSound:	  return 2;
 	default:	  return 0;
 	}
@@ -268,6 +269,7 @@ static void ChangeValue (int nStep)
 	{
 		if (s_nRow == 0) s_pSet->nResolution = (s_pSet->nResolution + HdmiCount () + nStep) % HdmiCount ();
 		else if (s_nRow == 1) { if (s_pSet->nResolution != HDMI_AUTO) s_pSet->n60Hz ^= 1; }
+		else if (s_nRow == 2) s_pSet->nShape = (s_pSet->nShape + ShapeCount + nStep) % ShapeCount;
 		else s_pSet->nScanlines = (s_pSet->nScanlines + MenuScanCount + nStep) % MenuScanCount;
 		if (s_pSet->nResolution == HDMI_AUTO) s_pSet->n60Hz = 0;
 	}
@@ -404,6 +406,7 @@ static void DrawHelp (void)
 static void DrawSettings (void)
 {
 	static const char *const Sound[MenuSoundCount] = { "automatisch", "Klinke", "HDMI", "USB", "aus" };
+	static const char *const Shape[ShapeCount] = { "automatisch", "5:4", "4:3", "16:10", "16:9", "ohne Korrektur" };
 	static const char *const Scan[MenuScanCount] = { "aus", "leicht", "stark" };
 	Window (WX, WY, WW, WH);
 	Text (WX + 16, WY + 9, "KC85/4 Einstellungen", INK);
@@ -447,15 +450,16 @@ static void DrawSettings (void)
 	case AreaPicture:
 		Option (0, "Aufl|sung", HdmiName (s_pSet->nResolution));
 		Option (1, "Bildrate", s_pSet->nResolution == HDMI_AUTO ? "wie Monitor" : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
-		Option (2, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
-		Info (4, "L{uft gerade", MenuInfoMonitor);
-		Note (6, "Der KC85/4 macht 50 Bilder pro Sekunde.", SOFT);
-		Note (7, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
+		Option (2, "Monitorform", Shape[s_pSet->nShape % ShapeCount]);
+		Option (3, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
+		Info (5, "L{uft gerade", MenuInfoMonitor);
+		Note (7, "Der KC85/4 macht 50 Bilder pro Sekunde.", SOFT);
+		Note (8, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
 		if (s_pSet->nResolution != s_nStartResolution || s_pSet->n60Hz != s_nStart60Hz)
 		{
-			Note (9, "Speichern, dann Neustart. Danach das", ACCENT);
-			Note (10, "neue Bild mit Enter best{tigen, sonst", ACCENT);
-			Note (11, "kommt das alte von selbst zur}ck.", ACCENT);
+			Note (10, "Speichern, dann Neustart. Danach das", ACCENT);
+			Note (11, "neue Bild mit Enter best{tigen, sonst", ACCENT);
+			Note (12, "kommt das alte von selbst zur}ck.", ACCENT);
 		}
 		break;
 	case AreaSound:

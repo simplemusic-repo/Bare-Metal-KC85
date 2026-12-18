@@ -8,13 +8,14 @@
 #include "menu.h"
 #include "keymap.h"
 #include "hdmimode.h"
+#include "scale.h"
 
 static uint8_t s_Buf[MENU_WIDTH * MENU_HEIGHT];
 static int s_nBad;
 static long s_nSamples, s_nCross;
 static float s_fMax;
 static const char *s_pOut = ".";
-static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0 };
+static TSettings s_Set = { { 0, 0 }, 0, 7, 0, 0, 0, 0 };
 
 static void Check (const char *pWhat, int bOK)
 {
@@ -178,7 +179,7 @@ int main (int argc, char **argv)
 
 	// menus
 	static const TMenuHost Host = { List, Load, Save, Reset, Nothing, Nothing, HasUSB, Info };
-	MenuInit (&Host, &s_Set, "v0.05"); MenuFontFromCaos (Rom[KcRomCaosE]);
+	MenuInit (&Host, &s_Set, "v0.06"); MenuFontFromCaos (Rom[KcRomCaosE]);
 	MenuKey (MenuKeyF12); for (int i = 0; i < 30; i++) MenuKey (MenuKeyDown);
 	MenuDraw (s_Buf, KcPicture ()); MenuShot ("m1_programme");
 	MenuKey (MenuKeyHome); MenuKey (MenuKeyDown); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
@@ -225,6 +226,54 @@ int main (int argc, char **argv)
 		Check ("1080p 60 Hz gewaehlt", s_Set.nResolution == 3 && s_Set.n60Hz == 1);
 		MenuDraw (s_Buf, KcPicture ()); MenuShot ("m8_bild");
 		MenuKey (MenuKeyEsc);
+	}
+
+	// picture shape on the glass must be 5:4 (320x256 square pixels)
+	{
+		static const unsigned Sig[][2] = { {1280,720}, {1920,1080}, {1280,1024}, {1024,768}, {1440,900}, {1680,1050}, {1920,1200}, {3840,2160}, {640,480} };
+		static const unsigned Pan[][2] = { {1280,1024}, {1024,768}, {1440,900}, {1920,1080}, {3840,2160}, {0,0} };
+		int bOK = 1;
+		static TScaleMap M;
+		for (int i = 0; i < 9; i++) for (int k = 0; k < 6; k++) for (int f = 0; f < ShapeCount; f++)
+		{
+			static const double F[] = { 0, 1.25, 4 / 3., 1.6, 16 / 9., 0 };
+			TScreenLayout L;
+			ScaleLayout (Sig[i][0], Sig[i][1], Pan[k][0], Pan[k][1], f, &L);
+			double sig = (double) Sig[i][0] / Sig[i][1], pan = f == 0 && Pan[k][0] ? (double) Pan[k][0] / Pan[k][1] : F[f] ? F[f] : sig;
+			double shape = (double) L.nPicWidth / (256 * L.nRepeat) * pan / sig;
+			if (fabs ((double) L.nWidth / L.nHeight / sig - 1) > 0.03) bOK = 0;
+			if (fabs (shape / 1.25 - 1) > 0.035 || L.nPicWidth > L.nWidth || L.nPicWidth < 640 || L.nPicWidth % 2 || L.nRepeat * 256 > L.nHeight)
+			{
+				printf ("Form: Signal %ux%u Panel %ux%u f%d -> %u/%u %.3f\n", Sig[i][0], Sig[i][1], Pan[k][0], Pan[k][1], f, L.nPicWidth, L.nWidth, shape);
+				bOK = 0;
+			}
+			for (int w = 320; w <= 640; w += 320)
+			{
+				ScaleMap (&M, w, L.nPicWidth);
+				for (unsigned x = 0; x < M.nWidth; x++) if (M.Left[x] + (M.Mix[x] ? 1 : 0) >= w) bOK = 0;
+				if (M.Left[0] != 0 || M.Left[M.nWidth - 1] != w - 1) bOK = 0;
+			}
+		}
+		Check ("Bildform stimmt auf allen Monitoren", bOK);
+
+		// the case of the Dell P190S: 720p on 1280x1024, as seen on the glass
+		TScreenLayout L;
+		ScaleLayout (1280, 720, 1280, 1024, ShapeAuto, &L);
+		printf ("Dell 5:4, Signal 720p: Bild %ux%u in %ux%u\n", L.nPicWidth, 256 * L.nRepeat, L.nWidth, L.nHeight);
+		ScaleMap (&M, 640, L.nPicWidth);
+		static uint32_t Out[2048];
+		MenuDraw (s_Buf, KcPicture ());
+		char Path[300]; snprintf (Path, sizeof Path, "%s/dell.ppm", s_pOut);
+		FILE *fo = fopen (Path, "wb"); fprintf (fo, "P6 %u %u 255\n", L.nWidth, L.nHeight);
+		uint32_t Pal[128]; for (int i = 0; i < 128; i++) Pal[i] = (i & 63) < 36 ? KcPalette ()[i & 63] >> (i & 64 ? 1 : 0) & (i & 64 ? 0x7F7F7F : 0xFFFFFF) : 0;
+		for (unsigned y = 0; y < L.nHeight; y++)
+		{
+			memset (Out, 0, sizeof Out);
+			int py = ((int) y - (int) (L.nHeight - 256 * L.nRepeat) / 2);
+			if (py >= 0 && py < (int) (256 * L.nRepeat)) ScaleLine (&M, Out + (L.nWidth - L.nPicWidth) / 2, s_Buf + py / L.nRepeat * 640, Pal);
+			for (unsigned x = 0; x < L.nWidth; x++) { fputc (Out[x], fo); fputc (Out[x] >> 8, fo); fputc (Out[x] >> 16, fo); }
+		}
+		fclose (fo);
 	}
 
 	// sound: USB only with a card, all others reachable

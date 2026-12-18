@@ -22,6 +22,7 @@
 #include "logbuffer.h"
 #include "menu.h"
 #include "hdmimode.h"
+#include "scale.h"
 
 class CKernel
 {
@@ -35,6 +36,7 @@ private:
 	bool InitScreen (void);
 	u8 *NextPage (void);
 	void FlipPage (void);
+	void DrawPicture (const u8 *pPicture, unsigned nPitch, const TScaleMap *pMap, const u32 *pLower);
 	void ShowKC (void);
 	void ShowMenuPicture (void);
 	void Message (const char *pTitle, const char *pText);
@@ -84,6 +86,8 @@ private:
 
 	CBcmFrameBuffer		*m_pFrameBuffer;
 	unsigned		m_nPage;
+	TScreenLayout		m_Layout;
+	unsigned		m_nShape;		// as drawn now
 	unsigned		m_nOffsetX, m_nOffsetY;
 	unsigned		m_nMonitorWidth, m_nMonitorHeight;
 	unsigned		m_nRefreshUs;		// 0: not known

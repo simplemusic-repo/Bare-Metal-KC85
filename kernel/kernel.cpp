@@ -7,6 +7,7 @@
 #include "storage.h"
 #include <circle/font.h>
 #include <circle/bcm2835.h>
+#include <circle/bcmpropertytags.h>
 #include <circle/machineinfo.h>
 #include <circle/memio.h>
 #include <circle/startup.h>
@@ -27,7 +28,6 @@ static const char From[] = "kernel";
 // The KC picture is drawn with doubled pixels into a small screen of the
 // monitor's shape; the GPU scales that to the real resolution. So every
 // monitor keeps the mode it likes best.
-#define SCREEN_HEIGHT	576
 #define PAGES		3
 
 #define SETTINGS_FILE	"SD:/sys/kc85.ini"
@@ -38,6 +38,7 @@ CKernel *CKernel::s_pThis = nullptr;
 
 static u8 s_MenuPicture[MENU_WIDTH * MENU_HEIGHT];
 static u32 s_Palette[3][128];		// [brightness of the line][index]
+static TScaleMap s_MapKC, s_MapMenu;	// picture wider or narrower, see scale.h
 
 CKernel::CKernel (void)
 :	m_CPUThrottle (CPUSpeedMaximum),
@@ -48,6 +49,7 @@ CKernel::CKernel (void)
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_pFrameBuffer (nullptr),
 	m_nPage (0),
+	m_nShape (ShapeAuto),
 	m_nRefreshUs (0),
 	m_bVSync (false),
 	m_pSound (nullptr),
@@ -64,29 +66,56 @@ CKernel::CKernel (void)
 
 // ---------------- picture ----------------
 
+// shape of the panel: the monitor's own resolution, else its size in cm
+static bool GetPanel (unsigned *pWidth, unsigned *pHeight)
+{
+	CBcmPropertyTags Tags;
+	TPropertyTagEDIDBlock EDID;
+	EDID.nBlockNumber = EDID_FIRST_BLOCK;
+	if (   !Tags.GetTag (PROPTAG_GET_EDID_BLOCK, &EDID, sizeof EDID, 4)
+	    || EDID.nStatus != EDID_STATUS_SUCCESS) return false;
+	const u8 *b = EDID.Block;
+	if (b[0] != 0 || b[1] != 0xFF || b[7] != 0) return false;
+	unsigned w = b[56] | (b[58] & 0xF0) << 4, h = b[59] | (b[61] & 0xF0) << 4;
+	if ((b[54] | b[55]) == 0 || w == 0 || h == 0) { w = b[21]; h = b[22]; }
+	if (w == 0 || h == 0 || w > 4 * h || h > 4 * w) return false;
+	*pWidth = w;
+	*pHeight = h;
+	return true;
+}
+
+// also called again when the shape is changed in the menu
 bool CKernel::InitScreen (void)
 {
-	unsigned w = 1280, h = 720;
+	unsigned w = 1280, h = 720, pw = 0, ph = 0;
+	if (m_pFrameBuffer)			// later the firmware names our own screen instead
+	{
+		w = m_nMonitorWidth;
+		h = m_nMonitorHeight;
+	}
+	else
 	{
 		CBcmFrameBuffer Probe (0, 0, 32);	// 0: what the monitor runs at
 		if (Probe.GetWidth () && Probe.GetHeight ()) { w = Probe.GetWidth (); h = Probe.GetHeight (); }
 	}
-	unsigned nWidth = (SCREEN_HEIGHT * w / h + 8) & ~15u;
-	unsigned nHeight = SCREEN_HEIGHT;
-	if (nWidth < 672)				// portrait or odd: keep the KC picture whole
-	{
-		nWidth = 672;
-		nHeight = (672 * h / w + 1) & ~1u;
-		if (nHeight < SCREEN_HEIGHT) nHeight = SCREEN_HEIGHT;
-	}
+	if (!GetPanel (&pw, &ph)) pw = ph = 0;
+	m_nShape = m_Settings.nShape;
+	ScaleLayout (w, h, pw, ph, m_nShape, &m_Layout);
+	ScaleMap (&s_MapKC, KC_WIDTH, m_Layout.nPicWidth);
+	ScaleMap (&s_MapMenu, MENU_WIDTH, m_Layout.nPicWidth);
+	unsigned nWidth = m_Layout.nWidth, nHeight = m_Layout.nHeight;
+
+	delete m_pFrameBuffer;
+	m_nPage = 0;
 	m_pFrameBuffer = new CBcmFrameBuffer (nWidth, nHeight, 32, nWidth, nHeight * PAGES);
 	if (!m_pFrameBuffer || !m_pFrameBuffer->Initialize ()) return false;
-	m_nOffsetX = (nWidth - 2 * KC_WIDTH) / 2;
-	m_nOffsetY = (nHeight - 2 * KC_HEIGHT) / 2;
+	m_nOffsetX = (nWidth - m_Layout.nPicWidth) / 2 & ~1u;	// 64 bit writes need even pixels
+	m_nOffsetY = (nHeight - KC_HEIGHT * m_Layout.nRepeat) / 2;
 	memset ((void *) (uintptr) m_pFrameBuffer->GetBuffer (), 0, (size_t) m_pFrameBuffer->GetPitch () * nHeight * PAGES);
 	m_nMonitorWidth = w;
 	m_nMonitorHeight = h;
-	m_Logger.Write (From, LogNotice, "monitor %ux%u, screen %ux%u", w, h, nWidth, nHeight);
+	m_Logger.Write (From, LogNotice, "signal %ux%u, panel %ux%u, shape %u: screen %ux%u, picture %ux%u", w, h, pw, ph,
+			m_nShape, nWidth, nHeight, m_Layout.nPicWidth, KC_HEIGHT * m_Layout.nRepeat);
 
 	static const unsigned Light[3] = { 256, 166, 90 };	// scanlines: off, light, strong
 	const uint32_t *p = KcPalette ();
@@ -116,8 +145,33 @@ void CKernel::FlipPage (void)
 	m_pFrameBuffer->SetVirtualOffset (0, m_nPage * m_pFrameBuffer->GetHeight ());
 }
 
+// any size: lines are made in normal memory and then copied
+void CKernel::DrawPicture (const u8 *pPicture, unsigned nSourcePitch, const TScaleMap *pMap, const u32 *pLower)
+{
+	static u32 Line[SCALE_MAX_WIDTH] __attribute__ ((aligned (64)));
+	unsigned nPitch = m_pFrameBuffer->GetPitch (), n = m_Layout.nRepeat;
+	u8 *pDest = NextPage ();
+	for (unsigned y = 0; y < KC_HEIGHT; y++, pPicture += nSourcePitch)
+	{
+		ScaleLine (pMap, Line, pPicture, s_Palette[0]);
+		for (unsigned i = 0; i < n; i++, pDest += nPitch)
+		{
+			if (i == n / 2 && pLower != s_Palette[0]) ScaleLine (pMap, Line, pPicture, pLower);
+			const u64 *s = (const u64 *) Line;
+			u64 *d = (u64 *) pDest;
+			for (unsigned x = 0; x < pMap->nWidth / 2; x++) d[x] = s[x];
+		}
+	}
+	FlipPage ();
+}
+
 void CKernel::ShowKC (void)
 {
+	if (m_Layout.nPicWidth != 2 * KC_WIDTH || m_Layout.nRepeat != 2)
+	{
+		DrawPicture (KcPicture (), KC_FB_PITCH, &s_MapKC, s_Palette[m_Settings.nScanlines % 3]);
+		return;
+	}
 	const u8 *pPicture = KcPicture ();
 	const u32 *pUpper = s_Palette[0], *pLower = s_Palette[m_Settings.nScanlines % 3];
 	unsigned nPitch = m_pFrameBuffer->GetPitch ();
@@ -134,6 +188,11 @@ void CKernel::ShowKC (void)
 
 void CKernel::ShowMenuPicture (void)
 {
+	if (m_Layout.nPicWidth != MENU_WIDTH || m_Layout.nRepeat != 2)
+	{
+		DrawPicture (s_MenuPicture, MENU_WIDTH, &s_MapMenu, s_Palette[0]);
+		return;
+	}
 	unsigned nPitch = m_pFrameBuffer->GetPitch ();
 	u8 *pDest = NextPage ();
 	for (unsigned y = 0; y < 2 * MENU_HEIGHT; y++, pDest += nPitch)
@@ -334,6 +393,7 @@ void CKernel::CheckHdmi (void)
 
 static const char *const s_SoundNames[MenuSoundCount] = { "auto", "klinke", "hdmi", "usb", "aus" };
 static const char *const s_ScanNames[MenuScanCount] = { "aus", "leicht", "stark" };
+static const char *const s_ShapeNames[ShapeCount] = { "auto", "5:4", "4:3", "16:10", "16:9", "signal" };
 static const char *const s_ModuleNames[KcModCount] = { "leer", "m022", "m011", "m026", "m027", "m012" };
 
 static unsigned FindName (const char *pValue, const char *const *ppNames, unsigned nCount, unsigned nDefault)
@@ -363,6 +423,8 @@ void CKernel::LoadSettings (void)
 				m_Settings.nSound = FindName (pValue, s_SoundNames, MenuSoundCount, MenuSoundAuto);
 			else if (strcmp (p, "scanlines") == 0)
 				m_Settings.nScanlines = FindName (pValue, s_ScanNames, MenuScanCount, MenuScanOff);
+			else if (strcmp (p, "monitorform") == 0)
+				m_Settings.nShape = FindName (pValue, s_ShapeNames, ShapeCount, ShapeAuto);
 			else if (strcmp (p, "lautstaerke") == 0)
 			{
 				unsigned n = (unsigned) strtoul (pValue, nullptr, 10);
@@ -381,9 +443,9 @@ bool CKernel::SaveSettings (void)
 {
 	const TSettings &S = s_pThis->m_Settings;
 	CString Text;
-	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\n",
+	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\n",
 		     s_ModuleNames[S.nModule[0]], s_ModuleNames[S.nModule[1]], s_SoundNames[S.nSound],
-		     S.nVolume, s_ScanNames[S.nScanlines]);
+		     S.nVolume, s_ScanNames[S.nScanlines], s_ShapeNames[S.nShape]);
 	bool bOK = StorageSave (SETTINGS_FILE, (const char *) Text, Text.GetLength ());
 	// a new HDMI mode is written as "to be tried"; the running one stays in m_Hdmi
 	static bool s_bPending = false;
@@ -869,6 +931,11 @@ void CKernel::Run (void)
 		UpdateKeyboard ();
 		HandleKeys ();
 		UpdateUSBSound ();
+		if (m_Settings.nShape != m_nShape && !InitScreen ())
+		{
+			m_Logger.Write (From, LogError, "no screen after change of shape");
+			return;
+		}
 
 		if (MenuIsOpen ())
 		{
