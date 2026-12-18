@@ -348,6 +348,28 @@ int main (int argc, char **argv)
 		MenuKey (MenuKeyEsc);
 	}
 	MenuKey (MenuKeyEsc); Check ("Esc schliesst", !MenuIsOpen ());
+
+	// English: every page, only the language changes, the factory settings keep it
+	{
+		TSettings Old = s_Set;
+		MenuKey (MenuKeyF11); MenuKey (MenuKeyHome); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyRight);
+		Check ("Sprache Englisch", s_Set.nLanguage == MenuEnglish && !strcmp (MenuT ("a", "b"), "b"));
+		Old.nLanguage = MenuEnglish; Check ("sonst unveraendert", !memcmp (&Old, &s_Set, sizeof Old));
+		MenuDraw (s_Buf, KcPicture ()); MenuShot ("e_0r"); MenuKey (MenuKeyEsc);
+		for (int a = 0; a < 10; a++)
+		{
+			char Name[32]; snprintf (Name, sizeof Name, "e_%d", a);
+			MenuDraw (s_Buf, KcPicture ()); MenuShot (Name); MenuKey (MenuKeyDown);
+		}
+		for (int i = 0; i < 5; i++) MenuKey (MenuKeyDown);
+		MenuKey (MenuKeyEnter); Check ("Standard behaelt die Sprache", s_Set.nLanguage == MenuEnglish && s_Set.nVolume == 7);
+		MenuDraw (s_Buf, KcPicture ()); MenuShot ("e_std");
+		MenuKey (MenuKeyF12); MenuDraw (s_Buf, KcPicture ()); MenuShot ("e_f12"); MenuKey (MenuKeyRight);
+		MenuDraw (s_Buf, KcPicture ()); MenuShot ("e_reset"); MenuKey (MenuKeyEsc);
+		MenuKey (MenuKeyF11); MenuKey (MenuKeyHome); MenuKey (MenuKeyEnter); MenuKey (MenuKeyEnd); MenuKey (MenuKeyEnter);
+		Check ("und wieder Deutsch", s_Set.nLanguage == MenuGerman);
+		MenuDraw (s_Buf, KcPicture ()); MenuShot ("e_de"); MenuKey (MenuKeyEsc); MenuKey (MenuKeyEsc);
+	}
 	MenuDrawMessage (s_Buf, "Erster Start", "Die SD-Karte wird eingerichtet.\n\nBitte nicht ausschalten!"); MenuShot ("m6_meldung");
 	// every key in every place, 200000 random keys: nothing may crash or hang
 	srand (1); for (int i = 0; i < 200000; i++) { MenuKey (rand () % 14); if (i % 50 == 0) MenuDraw (s_Buf, KcPicture ()); }

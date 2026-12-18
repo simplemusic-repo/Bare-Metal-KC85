@@ -30,6 +30,7 @@ TMenuFile;
 
 enum { MenuSoundAuto, MenuSoundJack, MenuSoundHDMI, MenuSoundUSB, MenuSoundOff, MenuSoundCount };
 enum { MenuScanOff, MenuScanLight, MenuScanStrong, MenuScanCount };
+enum { MenuGerman, MenuEnglish, MenuLanguageCount };
 
 typedef struct
 {
@@ -41,6 +42,7 @@ typedef struct
 	unsigned nShape;		// scale.h
 	unsigned nLine85_3;		// KcSetLine85_3()
 	unsigned nModel;		// KcModel...
+	unsigned nLanguage;		// MenuGerman, MenuEnglish: only the menus
 }
 TSettings;
 
@@ -74,6 +76,8 @@ void MenuSetFont (const uint8_t *pFont);
 void MenuFontFromCaos (const uint8_t *pCaosE);	// out of the CAOS E ROM
 
 void MenuInit (const TMenuHost *pHost, TSettings *pSettings, const char *pVersion);
+// one of the two, as chosen in the settings; for texts the host shows in a menu
+const char *MenuT (const char *pGerman, const char *pEnglish);
 bool MenuIsOpen (void);
 void MenuKey (unsigned nKey);		// F11/F12 also open the menus
 

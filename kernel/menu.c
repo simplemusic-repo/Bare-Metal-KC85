@@ -36,6 +36,13 @@ static unsigned s_nStartResolution, s_nStart60Hz;
 
 static uint8_t *s_pBuf;
 
+// the menus in German or English; the windows with messages are always German
+const char *MenuT (const char *pGerman, const char *pEnglish)
+{
+	return s_pSet && s_pSet->nLanguage == MenuEnglish ? pEnglish : pGerman;
+}
+#define T		MenuT
+
 // ---------------- drawing ----------------
 
 static void Box (int x, int y, int w, int h, uint8_t c)
@@ -189,14 +196,14 @@ static void DrawPrograms (void)
 	const int X = 120, Y = 20, W = 400, H = 214;
 	Window (X, Y, W, H);
 	Box (s_bResetTab ? X + 104 : X + 12, Y + 7, s_bResetTab ? 56 : 88, 11, INK);
-	Text (X + 20, Y + 9, "PROGRAMME", s_bResetTab ? SOFT : PAPER);
+	Text (X + 20, Y + 9, T ("PROGRAMME", "PROGRAMS"), s_bResetTab ? SOFT : PAPER);
 	Text (X + 112, Y + 9, "RESET", s_bResetTab ? PAPER : SOFT);
 	char Folder[24];
 	Copy (Folder, s_Path[0] ? s_Path : "programme", sizeof Folder);
 	TextRight (X + W - 16, Y + 9, Folder, SOFT);
 
-	Text (X + 16, Y + 25, s_bResetTab ? "KC aus- und wieder einschalten"
-			    : s_Current[0] ? s_Current : "kein Programm geladen", INK);
+	Text (X + 16, Y + 25, s_bResetTab ? T ("KC aus- und wieder einschalten", "Switch the KC off and on again")
+			    : s_Current[0] ? s_Current : T ("kein Programm geladen", "no program loaded"), INK);
 	Box (X + 16, Y + 36, W - 32, 1, ACCENT);
 
 	for (unsigned i = 0; i < LIST_ROWS && s_nTop + i < s_nFiles; i++)
@@ -210,8 +217,10 @@ static void DrawPrograms (void)
 	}
 	if (s_nFiles == 0)
 	{
-		static const char *const Help[] = { "Der Ordner ist leer.", "", "Dateien .KCC und .TAP am PC oder Mac",
-						    "auf die SD-Karte kopieren:", "Laufwerk KC85, Ordner programme" };
+		const char *const Help[] = { T ("Der Ordner ist leer.", "This folder is empty."), "",
+					     T ("Dateien .KCC und .TAP am PC oder Mac", "On a PC or Mac, copy .KCC and .TAP files"),
+					     T ("auf die SD-Karte kopieren:", "to the SD card:"),
+					     T ("Laufwerk KC85, Ordner programme", "drive KC85, folder programme") };
 		for (unsigned i = 0; i < 5; i++) Text (X + 16, Y + 46 + i * 11, Help[i], SOFT);
 	}
 	if (s_nTop > 0) Text (X + W - 20, Y + 26, "\x0B", ACCENT);
@@ -219,7 +228,7 @@ static void DrawPrograms (void)
 
 	Box (X + 16, Y + 196, W - 32, 1, SOFT);
 	if (s_Text[0]) Text (X + 16, Y + 187, s_Text, ACCENT);
-	Text (X + 16, Y + 201, "\x08\x09 Reiter  Enter  R}cktaste hoch  Esc zu", SOFT);
+	Text (X + 16, Y + 201, T ("\x08\x09 Reiter  Enter  R}cktaste hoch  Esc zu", "\x08\x09 Tab  Enter  Backspace up  Esc close"), SOFT);
 }
 
 // ---------------- F11: settings ----------------
@@ -227,17 +236,19 @@ static void DrawPrograms (void)
 enum { AreaSystem, AreaModules, AreaPicture, AreaSound, AreaCount,
        ActSave = AreaCount, ActDefaults, ActRestart, ActPowerOff, ActClose, ActHelp, LeftCount };
 
-static const char *const s_Left[LeftCount] =
+static const char *const s_Left[MenuLanguageCount][LeftCount] =
 {
-	"System", "Module", "Bild", "Ton",
-	"Speichern", "Standard", "Neustart", "Ausschalten", "Schlie~en", "Hilfe"
+	{ "System", "Module", "Bild", "Ton",
+	  "Speichern", "Standard", "Neustart", "Ausschalten", "Schlie~en", "Hilfe" },
+	{ "System", "Modules", "Picture", "Sound",
+	  "Save", "Defaults", "Restart", "Power off", "Close", "Help" }
 };
 
 static unsigned Rows (void)
 {
 	switch (s_nArea)
 	{
-	case AreaSystem:  return 2;
+	case AreaSystem:  return 3;
 	case AreaModules: return 2;
 	case AreaPicture: return 5;
 	case AreaSound:	  return 2;
@@ -267,6 +278,7 @@ static void ChangeValue (int nStep)
 	}
 	else if (s_nArea == AreaSystem)
 	{
+		if (s_nRow == 2) { s_pSet->nLanguage ^= 1; return; }
 		unsigned nOther = s_pSet->nModel == KcModel4 ? KcModel3 : KcModel4;
 		if (s_nRow != 0 || !KcModelAvailable (nOther)) return;
 		s_pSet->nModel = nOther;
@@ -346,17 +358,21 @@ static void KeySettings (unsigned nKey)
 			if (s_pHost->pSave ())
 			{
 				s_Saved = *s_pSet;
-				Copy (s_Text, "Gespeichert.", sizeof s_Text);
+				Copy (s_Text, T ("Gespeichert.", "Saved."), sizeof s_Text);
 			}
-			else Copy (s_Text, "Speichern ging nicht!", sizeof s_Text);
+			else Copy (s_Text, T ("Speichern ging nicht!", "Could not save!"), sizeof s_Text);
 			break;
 		case ActDefaults:
-			MenuDefaults (s_pSet);
+			{
+				unsigned nLanguage = s_pSet->nLanguage;	// stays, or the menu could not be read any more
+				MenuDefaults (s_pSet);
+				s_pSet->nLanguage = nLanguage;
+			}
 			if (!KcModelAvailable (s_pSet->nModel)) s_pSet->nModel = KcModel ();
 			KcSetModel (s_pSet->nModel);
 			KcSetLine85_3 (s_pSet->nLine85_3);
 			ApplyModules ();
-			Copy (s_Text, "Grundeinstellung geladen, noch nicht gespeichert.", sizeof s_Text);
+			Copy (s_Text, T ("Grundeinstellung geladen, noch nicht gespeichert.", "Defaults loaded, not saved yet."), sizeof s_Text);
 			break;
 		case ActRestart:	s_pHost->pRestartPi (); break;
 		case ActPowerOff:	s_pHost->pPowerOff (); break;
@@ -397,20 +413,20 @@ static void Note (unsigned nRow, const char *pText, uint8_t nInk)
 
 static void DrawHelp (void)
 {
-	static const char *const Keys[][2] =
+	const char *const Keys[][2] =
 	{
-		{ "F11  Strg+Esc", "Einstellungen" },
-		{ "F12  Strg+Tab", "Programme" },
+		{ T ("F11  Strg+Esc", "F11  Ctrl+Esc"), T ("Einstellungen", "Settings") },
+		{ T ("F12  Strg+Tab", "F12  Ctrl+Tab"), T ("Programme", "Programs") },
 		{ "Esc", "BRK" },
-		{ "Umschalt+Esc", "STOP" },
-		{ "F1 bis F6", "F1 bis F6, mit Umschalt F7-FC" },
-		{ "Entf", "DEL" },
-		{ "R}cktaste", "CLR" },
-		{ "Einfg", "INS" },
-		{ "Pos1", "HOME" },
-		{ "Umschalt+Pos1", "Bild l|schen (CLS)" },
-		{ "Feststelltaste", "SHIFT LOCK" },
-		{ "Umschalt+A...", "kleine Buchstaben (wie am KC)" },
+		{ T ("Umschalt+Esc", "Shift+Esc"), "STOP" },
+		{ T ("F1 bis F6", "F1 to F6"), T ("F1 bis F6, mit Umschalt F7-FC", "F1 to F6, with Shift F7-FC") },
+		{ T ("Entf", "Delete"), "DEL" },
+		{ T ("R}cktaste", "Backspace"), "CLR" },
+		{ T ("Einfg", "Insert"), "INS" },
+		{ T ("Pos1", "Home"), "HOME" },
+		{ T ("Umschalt+Pos1", "Shift+Home"), T ("Bild l|schen (CLS)", "clear the screen (CLS)") },
+		{ T ("Feststelltaste", "Caps Lock"), "SHIFT LOCK" },
+		{ T ("Umschalt+A...", "Shift+A..."), T ("kleine Buchstaben (wie am KC)", "small letters (as on the KC)") },
 	};
 	for (unsigned i = 0; i < sizeof Keys / sizeof Keys[0]; i++)
 	{
@@ -419,13 +435,22 @@ static void DrawHelp (void)
 	}
 }
 
+static const char *ModuleName (unsigned nSlot)
+{
+	unsigned m = s_pSet->nModule[nSlot];
+	if (m == KcModNone) return T ("leer", "empty");
+	if (m == KcModM027) return T (KcModuleName (m), "M027  Development (EDAS)");
+	return KcModuleName (m);
+}
+
 static void DrawSettings (void)
 {
-	static const char *const Sound[MenuSoundCount] = { "automatisch", "Klinke", "HDMI", "USB", "aus" };
-	static const char *const Shape[ShapeCount] = { "automatisch", "5:4", "4:3", "16:10", "16:9", "ohne Korrektur" };
-	static const char *const Scan[MenuScanCount] = { "aus", "leicht", "stark" };
+	const char *pAuto = T ("automatisch", "automatic"), *pOff = T ("aus", "off");
+	const char *const Sound[MenuSoundCount] = { pAuto, T ("Klinke", "Headphone jack"), "HDMI", "USB", pOff };
+	const char *const Shape[ShapeCount] = { pAuto, "5:4", "4:3", "16:10", "16:9", T ("ohne Korrektur", "not corrected") };
+	const char *const Scan[MenuScanCount] = { pOff, T ("leicht", "light"), T ("stark", "strong") };
 	Window (WX, WY, WW, WH);
-	Text (WX + 16, WY + 9, KcModel () == KcModel3 ? "KC85/3 Einstellungen" : "KC85/4 Einstellungen", INK);
+	Text (WX + 16, WY + 9, KcModel () == KcModel3 ? T ("KC85/3 Einstellungen", "KC85/3 Settings") : T ("KC85/4 Einstellungen", "KC85/4 Settings"), INK);
 	TextRight (WX + WW - 16, WY + 9, s_pVersion, SOFT);
 	Box (WX + 16, WY + 21, WW - 32, 1, ACCENT);
 	Box (RIGHT_X - 10, WY + 26, 2, 180, SOFT);
@@ -436,7 +461,7 @@ static void DrawSettings (void)
 		int y = ROW_Y (i + (i >= AreaCount));		// a gap before the actions
 		bool bSel = i == s_nArea;
 		if (bSel) Box (WX + 12, y - 2, 116, 12, s_bRight ? SOFT : INK);
-		Text (WX + 16, y, s_Left[i], bSel ? PAPER : i < AreaCount ? INK : SOFT);
+		Text (WX + 16, y, s_Left[s_pSet->nLanguage % MenuLanguageCount][i], bSel ? PAPER : i < AreaCount ? INK : SOFT);
 		if (i == ActSave && Changed ()) Text (WX + 16 + 10 * 8, y, "*", bSel ? PAPER : ACCENT);
 	}
 
@@ -445,29 +470,30 @@ static void DrawSettings (void)
 	case AreaSystem:
 		{
 			bool b3 = KcModel () == KcModel3;
-			Option (0, "Rechner", s_pSet->nModel == KcModel3 ? "KC85/3" : "KC85/4");
-			Option (1, "KC aus- und wieder einschalten (RESET)", 0);
-			Text (RIGHT_X, ROW_Y (3), "L{uft gerade", SOFT);
-			Text (RIGHT_X + 152, ROW_Y (3), b3 ? "KC85/3, 16 KB RAM, 1,75 MHz" : "KC85/4, 64 KB RAM, 1,77 MHz", INK);
-			Text (RIGHT_X, ROW_Y (4), "Betriebssystem", SOFT);
-			Text (RIGHT_X + 152, ROW_Y (4), b3 ? "CAOS 3.1 mit HC-BASIC" : "CAOS 4.2 mit HC-BASIC", INK);
-			Info (6, "Raspberry Pi", MenuInfoBoard);
-			Info (7, "Pi-Takt", MenuInfoClock);
-			Info (8, "Temperatur", MenuInfoTemperature);
-			Info (9, "Auslastung", MenuInfoLoad);
-			if (s_pSet->nModel != KcModel ()) Note (11, "Der neue Rechner startet mit RESET.", ACCENT);
+			Option (0, T ("Rechner", "Computer"), s_pSet->nModel == KcModel3 ? "KC85/3" : "KC85/4");
+			Option (1, T ("KC aus- und wieder einschalten (RESET)", "Switch the KC off and on again (RESET)"), 0);
+			Option (2, T ("Sprache", "Language"), T ("Deutsch", "English"));
+			Text (RIGHT_X, ROW_Y (4), T ("L{uft gerade", "Running now"), SOFT);
+			Text (RIGHT_X + 152, ROW_Y (4), b3 ? T ("KC85/3, 16 KB RAM, 1,75 MHz", "KC85/3, 16 KB RAM, 1.75 MHz") : T ("KC85/4, 64 KB RAM, 1,77 MHz", "KC85/4, 64 KB RAM, 1.77 MHz"), INK);
+			Text (RIGHT_X, ROW_Y (5), T ("Betriebssystem", "Operating system"), SOFT);
+			Text (RIGHT_X + 152, ROW_Y (5), b3 ? T ("CAOS 3.1 mit HC-BASIC", "CAOS 3.1 with HC-BASIC") : T ("CAOS 4.2 mit HC-BASIC", "CAOS 4.2 with HC-BASIC"), INK);
+			Info (7, "Raspberry Pi", MenuInfoBoard);
+			Info (8, T ("Pi-Takt", "Pi clock"), MenuInfoClock);
+			Info (9, T ("Temperatur", "Temperature"), MenuInfoTemperature);
+			Info (10, T ("Auslastung", "Load"), MenuInfoLoad);
+			if (s_pSet->nModel != KcModel ()) Note (12, T ("Der neue Rechner startet mit RESET.", "The new computer starts with RESET."), ACCENT);
 			else if (!KcModelAvailable (b3 ? KcModel4 : KcModel3))
 			{
-				Note (11, b3 ? "F}r den KC85/4 fehlen ROMs:" : "F}r den KC85/3 fehlt ein ROM:", SOFT);
-				Note (12, b3 ? "caos42_c000.bin, caos42_e000.bin" : "caos31_e000.bin", SOFT);
+				Note (12, b3 ? T ("F}r den KC85/4 fehlen ROMs:", "ROMs missing for the KC85/4:") : T ("F}r den KC85/3 fehlt ein ROM:", "ROM missing for the KC85/3:"), SOFT);
+				Note (13, b3 ? "caos42_c000.bin, caos42_e000.bin" : "caos31_e000.bin", SOFT);
 			}
 		}
 		break;
 	case AreaModules:
-		Option (0, "Schacht 08", KcModuleName (s_pSet->nModule[0]));
-		Option (1, "Schacht 0C", KcModuleName (s_pSet->nModule[1]));
-		Note (4, "ROM-Module im CAOS einschalten und", SOFT);
-		Note (5, "danach das Men} neu zeigen, z. B.:", SOFT);
+		Option (0, T ("Schacht 08", "Slot 08"), ModuleName (0));
+		Option (1, T ("Schacht 0C", "Slot 0C"), ModuleName (1));
+		Note (4, T ("ROM-Module im CAOS einschalten und", "Switch ROM modules on in CAOS, then"), SOFT);
+		Note (5, T ("danach das Men} neu zeigen, z. B.:", "show the menu again, for example:"), SOFT);
 		{
 			// on the KC85/3 the built-in BASIC is in the way of the module
 			unsigned r = 7;
@@ -476,22 +502,22 @@ static void DrawSettings (void)
 			Note (r, "%MENU", INK);
 		}
 		if (s_pSet->nModule[0] != s_nStartModule[0] || s_pSet->nModule[1] != s_nStartModule[1])
-			Note (11, "Gilt nach RESET (System oder F12).", ACCENT);
+			Note (11, T ("Gilt nach RESET (System oder F12).", "Takes effect with RESET (System or F12)."), ACCENT);
 		break;
 	case AreaPicture:
-		Option (0, "Aufl|sung", HdmiName (s_pSet->nResolution));
-		Option (1, "Bildrate", s_pSet->nResolution == HDMI_AUTO ? "wie Monitor" : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
-		Option (2, "Monitorform", Shape[s_pSet->nShape % ShapeCount]);
+		Option (0, T ("Aufl|sung", "Resolution"), s_pSet->nResolution == HDMI_AUTO ? pAuto : HdmiName (s_pSet->nResolution));
+		Option (1, T ("Bildrate", "Refresh rate"), s_pSet->nResolution == HDMI_AUTO ? T ("wie Monitor", "as monitor") : s_pSet->n60Hz ? "60 Hz" : "50 Hz");
+		Option (2, T ("Monitorform", "Monitor shape"), Shape[s_pSet->nShape % ShapeCount]);
 		Option (3, "Scanlines", Scan[s_pSet->nScanlines % MenuScanCount]);
-		Option (4, "Bildtakt", KcModel () == KcModel3 ? "KC85/3 (fest)" : s_pSet->nLine85_3 ? "wie KC85/3" : "KC85/4");
-		Info (6, "L{uft gerade", MenuInfoMonitor);
-		Note (8, "Mit 50 Hz laufen Bewegungen glatt.", SOFT);
-		Note (9, "Bildtakt: Streifen in Digger u. a.", SOFT);
+		Option (4, T ("Bildtakt", "Line timing"), KcModel () == KcModel3 ? T ("KC85/3 (fest)", "KC85/3 (fixed)") : s_pSet->nLine85_3 ? T ("wie KC85/3", "like KC85/3") : "KC85/4");
+		Info (6, T ("L{uft gerade", "Running now"), MenuInfoMonitor);
+		Note (8, T ("Mit 50 Hz laufen Bewegungen glatt.", "Movements are smooth with 50 Hz."), SOFT);
+		Note (9, T ("Bildtakt: Streifen in Digger u. a.", "Line timing: stripes in Digger etc."), SOFT);
 		if (s_pSet->nResolution != s_nStartResolution || s_pSet->n60Hz != s_nStart60Hz)
 		{
-			Note (11, "Speichern, dann Neustart. Danach das", ACCENT);
-			Note (12, "neue Bild mit Enter best{tigen, sonst", ACCENT);
-			Note (13, "kommt das alte von selbst zur}ck.", ACCENT);
+			Note (11, T ("Speichern, dann Neustart. Danach das", "Save, then Restart. After that confirm"), ACCENT);
+			Note (12, T ("neue Bild mit Enter best{tigen, sonst", "the new picture with Enter, or the old"), ACCENT);
+			Note (13, T ("kommt das alte von selbst zur}ck.", "one comes back by itself."), ACCENT);
 		}
 		break;
 	case AreaSound:
@@ -503,27 +529,27 @@ static void DrawSettings (void)
 				if (s_pSet->nVolume) Volume[n++] = '0' + s_pSet->nVolume;
 				Volume[n++] = '0'; Volume[n++] = '%'; Volume[n] = 0;
 			}
-			Option (0, "Tonausgabe", Sound[s_pSet->nSound % MenuSoundCount]);
-			Option (1, "Lautst{rke", Volume);
-			Info (3, "USB-Soundkarte", MenuInfoUSBSound);
+			Option (0, T ("Tonausgabe", "Output"), Sound[s_pSet->nSound % MenuSoundCount]);
+			Option (1, T ("Lautst{rke", "Volume"), Volume);
+			Info (3, T ("USB-Soundkarte", "USB sound card"), MenuInfoUSBSound);
 			if (s_pSet->nSound != s_nStartSound)
-				Note (11, "Speichern, dann Neustart.", ACCENT);
+				Note (11, T ("Speichern, dann Neustart.", "Save, then Restart."), ACCENT);
 		}
 		break;
-	case ActSave:	  Note (0, "Einstellungen auf die Karte schreiben", SOFT); break;
-	case ActDefaults: Note (0, "Auslieferungszustand laden", SOFT); break;
-	case ActRestart:  Note (0, "Raspberry Pi neu starten", SOFT);
-			  Note (1, "Nicht Gespeichertes geht verloren.", SOFT); break;
-	case ActPowerOff: Note (0, "Raspberry Pi ausschalten", SOFT);
-			  Note (1, "Nicht Gespeichertes geht verloren.", SOFT);
-			  Note (3, "Wieder einschalten: Strom kurz trennen,", SOFT);
-			  Note (4, "am Pi 400 mit Fn+F10.", SOFT); break;
-	case ActClose:	  Note (0, "Zur}ck zum KC", SOFT); break;
+	case ActSave:	  Note (0, T ("Einstellungen auf die Karte schreiben", "Write the settings to the card"), SOFT); break;
+	case ActDefaults: Note (0, T ("Auslieferungszustand laden", "Load the factory settings"), SOFT); break;
+	case ActRestart:  Note (0, T ("Raspberry Pi neu starten", "Restart the Raspberry Pi"), SOFT);
+			  Note (1, T ("Nicht Gespeichertes geht verloren.", "Unsaved changes will be lost."), SOFT); break;
+	case ActPowerOff: Note (0, T ("Raspberry Pi ausschalten", "Switch the Raspberry Pi off"), SOFT);
+			  Note (1, T ("Nicht Gespeichertes geht verloren.", "Unsaved changes will be lost."), SOFT);
+			  Note (3, T ("Wieder einschalten: Strom kurz trennen,", "To switch on again: unplug it briefly,"), SOFT);
+			  Note (4, T ("am Pi 400 mit Fn+F10.", "on a Pi 400 press Fn+F10."), SOFT); break;
+	case ActClose:	  Note (0, T ("Zur}ck zum KC", "Back to the KC"), SOFT); break;
 	case ActHelp:	  DrawHelp (); break;
 	}
 	if (s_Text[0]) Note (3, s_Text, ACCENT);
-	Text (WX + 16, WY + 217, s_bRight ? "\x08\x09 Wert  \x0B\x0A Zeile  Enter  Esc zur}ck"
-					  : "\x0B\x0A Bereich  \x09 oder Enter hinein  Esc schlie~en", SOFT);
+	Text (WX + 16, WY + 217, s_bRight ? T ("\x08\x09 Wert  \x0B\x0A Zeile  Enter  Esc zur}ck", "\x08\x09 Value  \x0B\x0A Line  Enter  Esc back")
+					  : T ("\x0B\x0A Bereich  \x09 oder Enter hinein  Esc schlie~en", "\x0B\x0A Area  \x09 or Enter to open  Esc close"), SOFT);
 }
 
 // ---------------- interface ----------------

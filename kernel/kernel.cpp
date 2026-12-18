@@ -430,6 +430,8 @@ void CKernel::LoadSettings (void)
 				m_Settings.nShape = FindName (pValue, s_ShapeNames, ShapeCount, ShapeAuto);
 			else if (strcmp (p, "rechner") == 0)
 				m_Settings.nModel = strcmp (pValue, "kc85/3") == 0 ? KcModel3 : KcModel4;
+			else if (strcmp (p, "sprache") == 0)
+				m_Settings.nLanguage = strcasecmp (pValue, "english") == 0 ? MenuEnglish : MenuGerman;
 			else if (strcmp (p, "bildtakt") == 0)
 				m_Settings.nLine85_3 = strcmp (pValue, "kc85/3") == 0;
 			else if (strcmp (p, "lautstaerke") == 0)
@@ -453,10 +455,11 @@ bool CKernel::SaveSettings (void)
 {
 	const TSettings &S = s_pThis->m_Settings;
 	CString Text;
-	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\nbildtakt=%s\r\nrechner=%s\r\n",
+	Text.Format ("modul08=%s\r\nmodul0c=%s\r\nton=%s\r\nlautstaerke=%u\r\nscanlines=%s\r\nmonitorform=%s\r\nbildtakt=%s\r\nrechner=%s\r\nsprache=%s\r\n",
 		     s_ModuleNames[S.nModule[0]], s_ModuleNames[S.nModule[1]], s_SoundNames[S.nSound],
 		     S.nVolume, s_ScanNames[S.nScanlines], s_ShapeNames[S.nShape],
-		     S.nLine85_3 ? "kc85/3" : "kc85/4", S.nModel == KcModel3 ? "kc85/3" : "kc85/4");
+		     S.nLine85_3 ? "kc85/3" : "kc85/4", S.nModel == KcModel3 ? "kc85/3" : "kc85/4",
+		     S.nLanguage == MenuEnglish ? "english" : "deutsch");
 	bool bOK = StorageSave (SETTINGS_FILE, (const char *) Text, Text.GetLength ());
 	// a new HDMI mode is written as "to be tried"; the running one stays in m_Hdmi
 	static bool s_bPending = false;
@@ -818,7 +821,7 @@ bool CKernel::LoadProgram (const char *pPath, char *pText, unsigned nTextSize)
 	    && strcmp (Warned, pPath) != 0)
 	{
 		Warned = pPath;
-		strncpy (pText, "F}r KC85/4: F11, System. Enter: trotzdem", nTextSize - 1);
+		strncpy (pText, MenuT ("F}r KC85/4: F11, System. Enter: trotzdem", "For KC85/4: F11, System. Enter: run anyway"), nTextSize - 1);
 		pText[nTextSize - 1] = 0;
 		return false;
 	}
@@ -840,10 +843,10 @@ bool CKernel::LoadProgram (const char *pPath, char *pText, unsigned nTextSize)
 	}
 	s_pThis->m_Logger.Write (From, LogNotice, "load %s: size %d, result %d, started %d", pPath, nSize, nResult, bStarted);
 	if (nResult == KcLoadOK && bStarted) return true;
-	if (nSize < 0) Text = "Datei nicht lesbar oder zu gro~.";
-	else if (nResult == KcLoadUnknown) Text = "Kein KC85-Programm (KCC/TAP).";
-	else if (nResult == KcLoadBadAddress) Text = "Ung}ltige Ladeadresse.";
-	else Text = "Geladen, startet nicht selbst.";
+	if (nSize < 0) Text = MenuT ("Datei nicht lesbar oder zu gro~.", "File cannot be read or is too big.");
+	else if (nResult == KcLoadUnknown) Text = MenuT ("Kein KC85-Programm (KCC/TAP).", "Not a KC85 program (KCC/TAP).");
+	else if (nResult == KcLoadBadAddress) Text = MenuT ("Ung}ltige Ladeadresse.", "Bad load address.");
+	else Text = MenuT ("Geladen, startet nicht selbst.", "Loaded, does not start by itself.");
 	strncpy (pText, Text, nTextSize - 1);
 	pText[nTextSize - 1] = 0;
 	return false;
@@ -884,15 +887,15 @@ void CKernel::Info (unsigned nInfo, char *pText, unsigned nTextSize)
 	{
 	case MenuInfoBoard:	  Text = CMachineInfo::Get ()->GetMachineName (); break;
 	case MenuInfoClock:	  Text.Format ("%u MHz", t->m_CPUThrottle.GetClockRate () / 1000000); break;
-	case MenuInfoTemperature: Text.Format ("%u Grad", t->m_CPUThrottle.GetTemperature ()); break;
-	case MenuInfoLoad:	  Text.Format ("%u%% (ein Kern)", t->m_nFrameTicks * 100 / KcFrameUs ()); break;
+	case MenuInfoTemperature: Text.Format (MenuT ("%u Grad", "%u degrees"), t->m_CPUThrottle.GetTemperature ()); break;
+	case MenuInfoLoad:	  Text.Format (MenuT ("%u%% (ein Kern)", "%u%% (one core)"), t->m_nFrameTicks * 100 / KcFrameUs ()); break;
 	case MenuInfoUSBSound:
-		if (t->m_bUSBSound && t->m_pSound) Text.Format ("spielt, %u Hz", t->m_nSampleRate);
-		else if (HasUSBSound ()) Text = t->m_bUSBFailed ? "geht leider nicht" : "gefunden";
+		if (t->m_bUSBSound && t->m_pSound) Text.Format (MenuT ("spielt, %u Hz", "playing, %u Hz"), t->m_nSampleRate);
+		else if (HasUSBSound ()) Text = t->m_bUSBFailed ? MenuT ("geht leider nicht", "does not work") : MenuT ("gefunden", "found");
 #ifdef USB_SOUND
-		else Text = "nicht gefunden";
+		else Text = MenuT ("nicht gefunden", "not found");
 #else
-		else Text = "nur am Pi 4/400";
+		else Text = MenuT ("nur am Pi 4/400", "Pi 4/400 only");
 #endif
 		break;
 	case MenuInfoMonitor:	  
